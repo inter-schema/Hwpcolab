@@ -12,6 +12,7 @@ native-rhwp = []
 
 [dependencies]
 hopclaw-types.workspace = true
+hopclaw-hwp5.workspace = true
 cfb.workspace = true
 flate2.workspace = true
 quick-xml.workspace = true

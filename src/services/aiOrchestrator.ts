@@ -261,7 +261,7 @@ export interface AiRequestOptions {
   docMarkdown: string;
   tablesMeta: TableCoordinateMeta[];
   selection: SelectionTarget | null;
-  excludedRegions: ExcludedRegion[];
+  excludedRegions?: ExcludedRegion[];
   autoMaskPii: boolean;
   userPrompt: string;
   attachmentsContext?: string;
@@ -375,7 +375,7 @@ export async function orchestrateAiEdit(options: AiRequestOptions): Promise<Orch
     try {
       initialReport = await inspectDocumentBytes(baseBytes);
       currentReport = initialReport;
-      const issCount = initialReport.issuesCount;
+      const issCount = initialReport.issuesCount ?? initialReport.issues.length;
       emitStep({
         type: "inspect",
         message: issCount > 0 ? `레이아웃 진단 완료: 이슈 ${issCount}건 발견` : "레이아웃 진단 완료: 정상",
@@ -520,12 +520,33 @@ export async function orchestrateAiEdit(options: AiRequestOptions): Promise<Orch
         await runtimeInvoke("write_file_bytes", { filePath: verifyPath, bytes: Array.from(baseBytes) });
         const unmaskedOps = masker.unmaskAndFilterOps(guardRes.sanitizedOps, options.excludedRegions);
         const payload = OpTranslator.toEnginePayload(verifyPath, isHwpx, unmaskedOps, options.tablesMeta, false);
-        const clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>("execute_claw_ops", {
-          isHwpx,
-          payloadJson: payload.stdinJson,
-        });
+        let clawRes: { ok: boolean; stdout_json?: any; stderr?: string } | null = null;
+        try {
+          const unifiedRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>("apply_unified_ops", {
+            req: {
+              sessionId: null,
+              stagingPath: verifyPath,
+              isHwpx,
+              ops: unmaskedOps,
+              tablesMeta: options.tablesMeta,
+              isNewDocument: false,
+              fallbackPayloadJson: payload.stdinJson,
+            },
+          });
+          if (unifiedRes && typeof unifiedRes.ok === "boolean") {
+            clawRes = unifiedRes;
+          }
+        } catch {
+          // Fallback to execute_claw_ops
+        }
+        if (!clawRes) {
+          clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>("execute_claw_ops", {
+            isHwpx,
+            payloadJson: payload.stdinJson,
+          });
+        }
 
-        if (clawRes.ok) {
+        if (clawRes && clawRes.ok) {
           const patchedBytesArr = await runtimeInvoke<number[]>("read_file_bytes", { filePath: verifyPath });
           const afterReport = await inspectDocumentBytes(new Uint8Array(patchedBytesArr));
           const comparison = compareLayoutReports(initialReport || afterReport, afterReport);
@@ -752,12 +773,33 @@ export async function orchestrateAiEdit(options: AiRequestOptions): Promise<Orch
               await runtimeInvoke("write_file_bytes", { filePath: trialPath, bytes: Array.from(baseBytes) });
               const unmaskedTrialOps = masker.unmaskAndFilterOps(guardRes.sanitizedOps, options.excludedRegions);
               const payload = OpTranslator.toEnginePayload(trialPath, isHwpx, unmaskedTrialOps, options.tablesMeta, false);
-              const clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>("execute_claw_ops", {
-                isHwpx,
-                payloadJson: payload.stdinJson,
-              });
+              let clawRes: { ok: boolean; stdout_json?: any; stderr?: string } | null = null;
+              try {
+                const unifiedRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>("apply_unified_ops", {
+                  req: {
+                    sessionId: null,
+                    stagingPath: trialPath,
+                    isHwpx,
+                    ops: unmaskedTrialOps,
+                    tablesMeta: options.tablesMeta,
+                    isNewDocument: false,
+                    fallbackPayloadJson: payload.stdinJson,
+                  },
+                });
+                if (unifiedRes && typeof unifiedRes.ok === "boolean") {
+                  clawRes = unifiedRes;
+                }
+              } catch {
+                // Fallback to execute_claw_ops
+              }
+              if (!clawRes) {
+                clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>("execute_claw_ops", {
+                  isHwpx,
+                  payloadJson: payload.stdinJson,
+                });
+              }
 
-              if (clawRes.ok) {
+              if (clawRes && clawRes.ok) {
                 const patchedBytesArr = await runtimeInvoke<number[]>("read_file_bytes", { filePath: trialPath });
                 const trialReport = await inspectDocumentBytes(new Uint8Array(patchedBytesArr));
                 const comp = compareLayoutReports(initialReport || trialReport, trialReport);
@@ -851,12 +893,33 @@ export async function orchestrateAiEdit(options: AiRequestOptions): Promise<Orch
               await runtimeInvoke("write_file_bytes", { filePath: verifyPath, bytes: Array.from(baseBytes) });
               const unmaskedOps = masker.unmaskAndFilterOps(guardRes.sanitizedOps, options.excludedRegions);
               const payload = OpTranslator.toEnginePayload(verifyPath, isHwpx, unmaskedOps, options.tablesMeta, false);
-              const clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>("execute_claw_ops", {
-                isHwpx,
-                payloadJson: payload.stdinJson,
-              });
+              let clawRes: { ok: boolean; stdout_json?: any; stderr?: string } | null = null;
+              try {
+                const unifiedRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>("apply_unified_ops", {
+                  req: {
+                    sessionId: null,
+                    stagingPath: verifyPath,
+                    isHwpx,
+                    ops: unmaskedOps,
+                    tablesMeta: options.tablesMeta,
+                    isNewDocument: false,
+                    fallbackPayloadJson: payload.stdinJson,
+                  },
+                });
+                if (unifiedRes && typeof unifiedRes.ok === "boolean") {
+                  clawRes = unifiedRes;
+                }
+              } catch {
+                // Fallback to execute_claw_ops
+              }
+              if (!clawRes) {
+                clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>("execute_claw_ops", {
+                  isHwpx,
+                  payloadJson: payload.stdinJson,
+                });
+              }
 
-              if (clawRes.ok) {
+              if (clawRes && clawRes.ok) {
                 const patchedBytesArr = await runtimeInvoke<number[]>("read_file_bytes", { filePath: verifyPath });
                 afterReport = await inspectDocumentBytes(new Uint8Array(patchedBytesArr));
                 const comparison = compareLayoutReports(initialReport || afterReport, afterReport);

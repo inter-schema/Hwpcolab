@@ -69,15 +69,22 @@ pub fn parse_local_attachment(
             })
         }
         "xlsx" | "xls" | "csv" => parse_spreadsheet(file_path, &file_name, &ext, file_bytes),
-        "hwp" | "hwpx" => Ok(ParsedAttachment {
-            id: Uuid::new_v4().to_string(),
-            file_name,
-            file_path: file_path.to_string(),
-            kind: AttachmentKind::Hwp,
-            markdown_summary: "[HWP 파싱은 hopclaw-doc 통합 후 연결됩니다]".to_string(),
-            structured_data: None,
-        }),
-        "pdf" => parse_pdf_stub(file_path, &file_name, file_bytes),
+        "hwp" | "hwpx" => {
+            let summary = match hopclaw_doc::extract_document_markdown_bytes(file_bytes) {
+                Ok(md) if md.trim().is_empty() => "[빈 HWP/HWPX 문서]".to_string(),
+                Ok(md) => md,
+                Err(e) => format!("[HWP/HWPX 파싱 실패: {e}]"),
+            };
+            Ok(ParsedAttachment {
+                id: Uuid::new_v4().to_string(),
+                file_name,
+                file_path: file_path.to_string(),
+                kind: AttachmentKind::Hwp,
+                markdown_summary: summary,
+                structured_data: None,
+            })
+        }
+        "pdf" => parse_pdf_attachment(file_path, &file_name, file_bytes),
         "txt" | "md" | "json" => Ok(ParsedAttachment {
             id: Uuid::new_v4().to_string(),
             file_name,
@@ -167,18 +174,73 @@ fn parse_spreadsheet(
 
     #[cfg(feature = "excel-calamine")]
     {
+        use calamine::{open_workbook_auto_from_rs, Reader};
+        let cursor = std::io::Cursor::new(file_bytes);
+        let mut workbook = match open_workbook_auto_from_rs(cursor) {
+            Ok(wb) => wb,
+            Err(e) => {
+                return Ok(ParsedAttachment {
+                    id: Uuid::new_v4().to_string(),
+                    file_name: file_name.to_string(),
+                    file_path: file_path.to_string(),
+                    kind: AttachmentKind::Excel,
+                    markdown_summary: format!("[엑셀 파싱 실패: {e}]"),
+                    structured_data: None,
+                });
+            }
+        };
+
+        let sheet_names = workbook.sheet_names().to_vec();
+        let mut md_sections: Vec<String> = Vec::new();
+        let mut sheets_map = serde_json::Map::new();
+
+        for name in sheet_names {
+            if let Ok(range) = workbook.worksheet_range(&name) {
+                let mut rows_vec: Vec<Vec<String>> = Vec::new();
+                for row in range.rows() {
+                    let cells: Vec<String> = row
+                        .iter()
+                        .map(|c| c.to_string().replace('|', "\\|").replace('\n', " ").trim().to_string())
+                        .collect();
+                    if cells.iter().any(|c| !c.is_empty()) {
+                        rows_vec.push(cells);
+                    }
+                }
+                if let Some(header) = rows_vec.first() {
+                    let col_len = header.len().max(1);
+                    let divider = vec!["---"; col_len];
+                    let mut lines = vec![
+                        format!("### [시트: {name}]"),
+                        format!("| {} |", header.join(" | ")),
+                        format!("| {} |", divider.join(" | ")),
+                    ];
+                    for r in &rows_vec[1..] {
+                        lines.push(format!("| {} |", r.join(" | ")));
+                    }
+                    md_sections.push(lines.join("\n"));
+                }
+                sheets_map.insert(name, serde_json::json!(rows_vec));
+            }
+        }
+
+        let summary = if md_sections.is_empty() {
+            "[빈 엑셀 통합문서]".to_string()
+        } else {
+            md_sections.join("\n\n")
+        };
+
         Ok(ParsedAttachment {
             id: Uuid::new_v4().to_string(),
             file_name: file_name.to_string(),
             file_path: file_path.to_string(),
             kind: AttachmentKind::Excel,
-            markdown_summary: "[excel-calamine feature hook]".to_string(),
-            structured_data: None,
+            markdown_summary: summary,
+            structured_data: Some(serde_json::Value::Object(sheets_map)),
         })
     }
 }
 
-fn parse_pdf_stub(
+fn parse_pdf_attachment(
     file_path: &str,
     file_name: &str,
     _file_bytes: &[u8],
@@ -199,13 +261,44 @@ fn parse_pdf_stub(
 
     #[cfg(feature = "pdf-lopdf")]
     {
+        let doc = match lopdf::Document::load_mem(_file_bytes) {
+            Ok(d) => d,
+            Err(e) => {
+                return Ok(ParsedAttachment {
+                    id: Uuid::new_v4().to_string(),
+                    file_name: file_name.to_string(),
+                    file_path: file_path.to_string(),
+                    kind: AttachmentKind::Pdf,
+                    markdown_summary: format!("[PDF 파싱 실패: {e}]"),
+                    structured_data: None,
+                });
+            }
+        };
+        let pages = doc.get_pages();
+        let mut page_nums: Vec<u32> = pages.keys().copied().collect();
+        page_nums.sort_unstable();
+        let max_pages = page_nums.len().min(30);
+        let mut sections = Vec::with_capacity(max_pages);
+        for &page_num in &page_nums[..max_pages] {
+            if let Ok(text) = doc.extract_text(&[page_num]) {
+                let trimmed = text.trim();
+                if !trimmed.is_empty() {
+                    sections.push(format!("### [페이지 {page_num}]\n{trimmed}"));
+                }
+            }
+        }
+        let summary = if sections.is_empty() {
+            "[텍스트 레이어가 없는 PDF 문서]".to_string()
+        } else {
+            sections.join("\n\n")
+        };
         Ok(ParsedAttachment {
             id: Uuid::new_v4().to_string(),
             file_name: file_name.to_string(),
             file_path: file_path.to_string(),
             kind: AttachmentKind::Pdf,
-            markdown_summary: "[pdf-lopdf feature hook]".to_string(),
-            structured_data: None,
+            markdown_summary: summary,
+            structured_data: Some(serde_json::json!({ "pageCount": page_nums.len() })),
         })
     }
 }

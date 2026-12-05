@@ -20,77 +20,60 @@ export interface GridViewSettings {
   offsetYmm: number;
 }
 
-const DEFAULT_SETTINGS: GridViewSettings = {
+let currentGridSettings: GridViewSettings = {
   visible: false,
   pattern: 'dots',
   layer: 'behindText',
   snapMode: 'free',
-  horizontalMm: 3,
-  verticalMm: 3,
+  horizontalMm: 5,
+  verticalMm: 5,
   origin: 'page',
   offsetXmm: 0,
   offsetYmm: 0,
 };
 
-let currentSettings: GridViewSettings = { ...DEFAULT_SETTINGS };
+export function normalizeGridSettings(partial: Partial<GridViewSettings>): GridViewSettings {
+  return {
+    visible: Boolean(partial.visible ?? currentGridSettings.visible),
+    pattern: partial.pattern ?? currentGridSettings.pattern,
+    layer: partial.layer ?? currentGridSettings.layer,
+    snapMode: partial.snapMode ?? currentGridSettings.snapMode,
+    horizontalMm: Number.isFinite(partial.horizontalMm) ? Number(partial.horizontalMm) : 5,
+    verticalMm: Number.isFinite(partial.verticalMm) ? Number(partial.verticalMm) : 5,
+    origin: partial.origin === 'paper' ? 'paper' : 'page',
+    offsetXmm: Number.isFinite(partial.offsetXmm) ? Number(partial.offsetXmm) : 0,
+    offsetYmm: Number.isFinite(partial.offsetYmm) ? Number(partial.offsetYmm) : 0,
+  };
+}
 
 export function getGridViewSettings(): GridViewSettings {
-  return { ...currentSettings };
+  return { ...currentGridSettings };
 }
 
 export function setGridViewSettings(next: Partial<GridViewSettings>): GridViewSettings {
-  currentSettings = normalizeGridSettings({ ...currentSettings, ...next });
+  currentGridSettings = normalizeGridSettings(next);
   return getGridViewSettings();
 }
 
 export function toggleGridVisibility(): GridViewSettings {
-  return setGridViewSettings({ visible: !currentSettings.visible });
-}
-
-export function normalizeGridSettings(settings: GridViewSettings): GridViewSettings {
-  return {
-    visible: settings.visible,
-    pattern: settings.pattern,
-    layer: settings.layer,
-    snapMode: settings.snapMode,
-    horizontalMm: clampGridMm(settings.horizontalMm),
-    verticalMm: clampGridMm(settings.verticalMm),
-    origin: settings.origin,
-    offsetXmm: clampOffsetMm(settings.offsetXmm),
-    offsetYmm: clampOffsetMm(settings.offsetYmm),
+  currentGridSettings = {
+    ...currentGridSettings,
+    visible: !currentGridSettings.visible,
   };
+  return getGridViewSettings();
 }
 
 export function convertGridOffsetForOrigin(
   offset: GridOffsetMm,
-  from: GridOrigin,
-  to: GridOrigin,
-  originBases: Record<GridOrigin, GridOffsetMm>,
+  fromOrigin: GridOrigin,
+  toOrigin: GridOrigin,
+  bases: Record<GridOrigin, GridOffsetMm>,
 ): GridOffsetMm {
-  const currentBase = originBases[from];
-  const nextBase = originBases[to];
-  const absoluteX = finiteOrZero(offset.x) + currentBase.x;
-  const absoluteY = finiteOrZero(offset.y) + currentBase.y;
+  if (fromOrigin === toOrigin) return offset;
+  const fromBase = bases[fromOrigin] ?? { x: 0, y: 0 };
+  const toBase = bases[toOrigin] ?? { x: 0, y: 0 };
   return {
-    x: roundMm(absoluteX - nextBase.x),
-    y: roundMm(absoluteY - nextBase.y),
+    x: Math.round((offset.x + fromBase.x - toBase.x) * 100) / 100,
+    y: Math.round((offset.y + fromBase.y - toBase.y) * 100) / 100,
   };
-}
-
-function clampGridMm(value: number): number {
-  if (!Number.isFinite(value)) return 3;
-  return Math.min(50, Math.max(0.5, value));
-}
-
-function clampOffsetMm(value: number): number {
-  if (!Number.isFinite(value)) return 0;
-  return Math.min(500, Math.max(-500, value));
-}
-
-function finiteOrZero(value: number): number {
-  return Number.isFinite(value) ? value : 0;
-}
-
-function roundMm(value: number): number {
-  return Math.round(value * 100) / 100;
 }

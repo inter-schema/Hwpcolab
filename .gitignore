@@ -16,6 +16,7 @@ release/
 
 # Rust / Tauri Target
 src-tauri/target/
+/target/
 
 # OS & Editor
 .DS_Store

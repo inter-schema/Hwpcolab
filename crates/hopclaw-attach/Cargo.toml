@@ -6,11 +6,14 @@ license = "GPL-3.0-or-later"
 
 [features]
 default = []
-excel-calamine = []
-pdf-lopdf = []
+excel-calamine = ["dep:calamine"]
+pdf-lopdf = ["dep:lopdf"]
 
 [dependencies]
 hopclaw-types.workspace = true
+hopclaw-doc.workspace = true
+calamine = { workspace = true, optional = true }
+lopdf = { workspace = true, optional = true }
 quick-xml.workspace = true
 serde.workspace = true
 serde_json.workspace = true

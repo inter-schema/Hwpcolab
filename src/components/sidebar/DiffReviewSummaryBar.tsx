@@ -24,31 +24,22 @@ function getMetricChips(delta: any): string[] {
 }
 
 export const DiffReviewSummaryBar: React.FC = () => {
-  const { pendingDiffs, acceptAllDiffs, rejectAllDiffs, acceptDiffItem, rejectDiffItem } = useDocStore();
+  const { pendingDiffs, acceptAllDiffs, rejectAllDiffs, acceptDiffItem, rejectDiffItem, revision } = useDocStore();
   const [isApplyingAll, setIsApplyingAll] = React.useState(false);
   const [applyingItemId, setApplyingItemId] = React.useState<string | null>(null);
+  const [applyError, setApplyError] = React.useState<string | null>(null);
 
   if (pendingDiffs.length === 0) return null;
 
   const handleAcceptItem = async (item: DiffItem) => {
     if (applyingItemId === item.id) return;
-    const hasWarning =
-      (item.warnings && item.warnings.length > 0) ||
-      item.verificationStatus === "warning_unresolved" ||
-      item.verificationStatus === "warning_new_issues";
-
-    if (hasWarning) {
-      const ok = window.confirm(
-        "이 수정안은 레이아웃 경고(잘림/오버플로 미해소 가능성)가 있습니다. 그래도 적용하시겠습니까?"
-      );
-      if (!ok) return;
-    }
+    setApplyError(null);
     setApplyingItemId(item.id);
     try {
       await acceptDiffItem(item.id);
     } catch (err: any) {
       console.error("[DiffReviewSummaryBar] 변경 적용 실패:", err);
-      alert(`변경 적용 실패:\n${err?.message || err}`);
+      setApplyError(err?.message || String(err));
     } finally {
       setApplyingItemId(null);
     }
@@ -56,24 +47,13 @@ export const DiffReviewSummaryBar: React.FC = () => {
 
   const handleAcceptAll = async () => {
     if (isApplyingAll) return;
-    const hasWarnings = pendingDiffs.some(
-      (d) =>
-        (d.warnings && d.warnings.length > 0) ||
-        d.verificationStatus === "warning_unresolved" ||
-        d.verificationStatus === "warning_new_issues"
-    );
-    if (hasWarnings) {
-      const ok = window.confirm(
-        "제안 중 레이아웃 경고(잘림/오버플로 미해소 가능성)가 포함된 항목이 있습니다. 그래도 모두 적용하시겠습니까?"
-      );
-      if (!ok) return;
-    }
+    setApplyError(null);
     setIsApplyingAll(true);
     try {
       await acceptAllDiffs();
     } catch (err: any) {
       console.error("[DiffReviewSummaryBar] 변경사항 모두 적용 실패:", err);
-      alert(`모두 적용 실패:\n${err?.message || err}`);
+      setApplyError(err?.message || String(err));
     } finally {
       setIsApplyingAll(false);
     }
@@ -112,9 +92,28 @@ export const DiffReviewSummaryBar: React.FC = () => {
         </div>
       </div>
 
+      {applyError && (
+        <div
+          id="diff-apply-error-banner"
+          className="flex items-start justify-between gap-2 bg-rose-50 border border-rose-300 text-rose-800 text-[11px] px-2.5 py-1.5 rounded-lg"
+        >
+          <span className="leading-snug">{applyError}</span>
+          <button
+            onClick={() => setApplyError(null)}
+            className="text-rose-600 hover:text-rose-900 shrink-0 font-bold"
+            title="닫기"
+          >
+            ×
+          </button>
+        </div>
+      )}
+
       {/* Pending Diff Cards List */}
       <div className="flex flex-col gap-1.5 max-h-64 overflow-y-auto pr-0.5">
         {pendingDiffs.map((item) => {
+          const isStale =
+            typeof item.baseRevision === "number" &&
+            item.baseRevision !== revision;
           const diffs = dmp.diff_main(item.beforeText || "", item.afterText || "");
           dmp.diff_cleanupSemantic(diffs);
           const metricChips = getMetricChips(item.metricsDelta);
@@ -159,6 +158,12 @@ export const DiffReviewSummaryBar: React.FC = () => {
 
               {/* Status & Metrics Badges */}
               <div className="flex flex-wrap items-center gap-1">
+                {isStale && (
+                  <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-rose-800 bg-rose-100 px-1.5 py-0.5 rounded">
+                    <AlertTriangle className="w-3 h-3" />
+                    <span>문서 리비전 변경됨 (E_STALE_REVISION)</span>
+                  </span>
+                )}
                 {item.verificationStatus === "verified" && (
                   <span className="inline-flex items-center gap-0.5 text-[10px] font-semibold text-emerald-700 bg-emerald-100 px-1.5 py-0.5 rounded">
                     <CheckCircle2 className="w-3 h-3" />

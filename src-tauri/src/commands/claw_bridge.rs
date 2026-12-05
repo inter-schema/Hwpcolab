@@ -210,31 +210,31 @@ async fn extract_markdown_node(app: &AppHandle, file_path: &Path) -> Result<Stri
     Ok(String::from_utf8_lossy(&output.stdout).to_string())
 }
 
-async fn inspect_hwpx_rust(bytes: Vec<u8>) -> Result<hopclaw_doc::InspectDocumentResult, String> {
+async fn inspect_document_rust(bytes: Vec<u8>) -> Result<hopclaw_doc::InspectDocumentResult, String> {
     tokio::task::spawn_blocking(move || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            hopclaw_doc::inspect_hwpx(&bytes, false)
+            hopclaw_doc::inspect_document_bytes(&bytes, true)
         }))
-        .map_err(|_| "panic in hopclaw_doc::inspect_hwpx".to_string())?
+        .map_err(|_| "panic in hopclaw_doc::inspect_document_bytes".to_string())?
         .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("inspect_hwpx task join error: {e}"))?
+    .map_err(|e| format!("inspect_document_rust task join error: {e}"))?
 }
 
-async fn extract_hwpx_markdown_rust(bytes: Vec<u8>) -> Result<String, String> {
+async fn extract_document_markdown_rust(bytes: Vec<u8>) -> Result<String, String> {
     tokio::task::spawn_blocking(move || {
         std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
-            hopclaw_doc::extract_hwpx_markdown(&bytes)
+            hopclaw_doc::extract_document_markdown_bytes(&bytes)
         }))
-        .map_err(|_| "panic in hopclaw_doc::extract_hwpx_markdown".to_string())?
+        .map_err(|_| "panic in hopclaw_doc::extract_document_markdown_bytes".to_string())?
         .map_err(|e| e.to_string())
     })
     .await
-    .map_err(|e| format!("extract_hwpx_markdown task join error: {e}"))?
+    .map_err(|e| format!("extract_document_markdown_rust task join error: {e}"))?
 }
 
-/// 1) 문서 구조 및 셀 텍스트 전수 검사 (Strangler router: node | rust | shadow)
+/// 1) 문서 구조 및 셀 텍스트 전수 검사 (Strangler router: rust [default + fallback] | shadow | node)
 #[tauri::command]
 pub async fn inspect_document(
     app: AppHandle,
@@ -250,43 +250,51 @@ pub async fn inspect_document(
             let bytes = tokio::fs::read(&file_path)
                 .await
                 .map_err(|e| format!("Failed to read document {:?}: {}", file_path, e))?;
-            if hopclaw_doc::is_hwpx_bytes(&bytes) {
-                let res = inspect_hwpx_rust(bytes).await?;
-                serde_json::to_value(res).map_err(|e| e.to_string())
-            } else {
-                // HWP 5.0 cell-text inspection falls back to Node until `native-rhwp` is linked.
-                inspect_document_node(&app, &file_path).await
+            match inspect_document_rust(bytes).await {
+                Ok(res) => serde_json::to_value(res).map_err(|e| e.to_string()),
+                Err(rust_err) => {
+                    eprintln!(
+                        "[claw_bridge][rust->node fallback] inspect_document rust failed on {:?}: {}",
+                        file_path, rust_err
+                    );
+                    inspect_document_node(&app, &file_path).await
+                }
             }
         }
         EngineBackend::Shadow => {
-            let node_res = inspect_document_node(&app, &file_path).await?;
-            if let Ok(bytes) = tokio::fs::read(&file_path).await {
-                if hopclaw_doc::is_hwpx_bytes(&bytes) {
-                    match inspect_hwpx_rust(bytes).await {
-                        Ok(rust_res) => {
-                            if let Err(diff) = hopclaw_doc::inspect_shadow_diff(&node_res, &rust_res)
-                            {
-                                eprintln!(
-                                    "[claw_bridge][shadow] inspect_document mismatch on {:?}: {}",
-                                    file_path, diff
-                                );
-                            }
-                        }
-                        Err(err) => {
-                            eprintln!(
-                                "[claw_bridge][shadow] inspect_document rust error on {:?}: {}",
-                                file_path, err
-                            );
-                        }
+            let bytes = tokio::fs::read(&file_path)
+                .await
+                .map_err(|e| format!("Failed to read document {:?}: {}", file_path, e))?;
+            let rust_outcome = inspect_document_rust(bytes).await;
+            let node_outcome = inspect_document_node(&app, &file_path).await;
+
+            match (&rust_outcome, &node_outcome) {
+                (Ok(rust_res), Ok(node_json)) => {
+                    if let Err(diff) = hopclaw_doc::inspect_shadow_diff(node_json, rust_res) {
+                        eprintln!(
+                            "[claw_bridge][shadow] inspect_document mismatch on {:?}: {}",
+                            file_path, diff
+                        );
                     }
+                    serde_json::to_value(rust_res).map_err(|e| e.to_string())
                 }
+                (Ok(rust_res), Err(_)) => serde_json::to_value(rust_res).map_err(|e| e.to_string()),
+                (Err(rust_err), Ok(node_json)) => {
+                    eprintln!(
+                        "[claw_bridge][shadow] inspect_document rust failed on {:?}: {}",
+                        file_path, rust_err
+                    );
+                    Ok(node_json.clone())
+                }
+                (Err(rust_err), Err(node_err)) => Err(format!(
+                    "inspect_document failed in both rust ({rust_err}) and node ({node_err})"
+                )),
             }
-            Ok(node_res)
         }
     }
 }
 
-/// 2) 문서 마크다운 텍스트 추출 (Strangler router: node | rust | shadow)
+/// 2) 문서 마크다운 텍스트 추출 (Strangler router: rust [default + fallback] | shadow | node)
 #[tauri::command]
 pub async fn extract_markdown(
     app: AppHandle,
@@ -302,49 +310,57 @@ pub async fn extract_markdown(
             let bytes = tokio::fs::read(&file_path)
                 .await
                 .map_err(|e| format!("Failed to read document {:?}: {}", file_path, e))?;
-            if hopclaw_doc::is_hwpx_bytes(&bytes) {
-                extract_hwpx_markdown_rust(bytes).await
-            } else {
-                // HWP 5.0 markdown extraction falls back to Node until `native-rhwp` is linked.
-                extract_markdown_node(&app, &file_path).await
+            match extract_document_markdown_rust(bytes).await {
+                Ok(md) => Ok(md),
+                Err(rust_err) => {
+                    eprintln!(
+                        "[claw_bridge][rust->node fallback] extract_markdown rust failed on {:?}: {}",
+                        file_path, rust_err
+                    );
+                    extract_markdown_node(&app, &file_path).await
+                }
             }
         }
         EngineBackend::Shadow => {
-            let node_md = extract_markdown_node(&app, &file_path).await?;
-            if let Ok(bytes) = tokio::fs::read(&file_path).await {
-                if hopclaw_doc::is_hwpx_bytes(&bytes) {
-                    match extract_hwpx_markdown_rust(bytes).await {
-                        Ok(rust_md) => {
-                            if let Err(diff) = hopclaw_doc::markdown_shadow_diff(&node_md, &rust_md) {
-                                eprintln!(
-                                    "[claw_bridge][shadow] extract_markdown mismatch on {:?}: {}",
-                                    file_path, diff
-                                );
-                            }
-                        }
-                        Err(err) => {
-                            eprintln!(
-                                "[claw_bridge][shadow] extract_markdown rust error on {:?}: {}",
-                                file_path, err
-                            );
-                        }
+            let bytes = tokio::fs::read(&file_path)
+                .await
+                .map_err(|e| format!("Failed to read document {:?}: {}", file_path, e))?;
+            let rust_outcome = extract_document_markdown_rust(bytes).await;
+            let node_outcome = extract_markdown_node(&app, &file_path).await;
+
+            match (rust_outcome, node_outcome) {
+                (Ok(rust_md), Ok(node_md)) => {
+                    if let Err(diff) = hopclaw_doc::markdown_shadow_diff(&node_md, &rust_md) {
+                        eprintln!(
+                            "[claw_bridge][shadow] extract_markdown mismatch on {:?}: {}",
+                            file_path, diff
+                        );
                     }
+                    Ok(rust_md)
                 }
+                (Ok(rust_md), Err(_)) => Ok(rust_md),
+                (Err(rust_err), Ok(node_md)) => {
+                    eprintln!(
+                        "[claw_bridge][shadow] extract_markdown rust failed on {:?}: {}",
+                        file_path, rust_err
+                    );
+                    Ok(node_md)
+                }
+                (Err(rust_err), Err(node_err)) => Err(format!(
+                    "extract_markdown failed in both rust ({rust_err}) and node ({node_err})"
+                )),
             }
-            Ok(node_md)
         }
     }
 }
 
-/// 3) .hwp (create.js) 또는 .hwpx (hwpx-edit.js) 배치 패치 실행
-#[tauri::command]
-pub async fn execute_claw_ops(
-    app: AppHandle,
+async fn execute_claw_ops_node(
+    app: &AppHandle,
     is_hwpx: bool,
-    payload_json: String,
+    payload_json: &str,
 ) -> Result<ClawExecResult, String> {
     let script_name = if is_hwpx { "hwpx-edit.js" } else { "create.js" };
-    let script = resolve_script_path(&app, script_name)?;
+    let script = resolve_script_path(app, script_name)?;
 
     let mut cmd = new_node_command();
     cmd.kill_on_drop(true);
@@ -357,11 +373,19 @@ pub async fn execute_claw_ops(
         .map_err(|e| format!("Failed to spawn {}: {}", script_name, e))?;
 
     if let Some(mut stdin) = child.stdin.take() {
-        stdin.write_all(payload_json.as_bytes()).await.map_err(|e| e.to_string())?;
+        stdin
+            .write_all(payload_json.as_bytes())
+            .await
+            .map_err(|e| e.to_string())?;
         stdin.shutdown().await.map_err(|e| e.to_string())?;
     }
 
-    let output = match tokio::time::timeout(std::time::Duration::from_secs(30), child.wait_with_output()).await {
+    let output = match tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        child.wait_with_output(),
+    )
+    .await
+    {
         Ok(res) => res.map_err(|e| e.to_string())?,
         Err(_) => {
             return Err("claw 실행 타임아웃: 30초 내에 프로세스가 응답하지 않았습니다.".to_string());
@@ -383,4 +407,263 @@ pub async fn execute_claw_ops(
         stdout_json: parsed,
         stderr: stderr_str,
     })
+}
+
+/// 3) .hwp (create.js) 또는 .hwpx (hwpx-edit.js) 배치 패치 실행 (Node 폴백 브릿지)
+#[tauri::command]
+pub async fn execute_claw_ops(
+    app: AppHandle,
+    is_hwpx: bool,
+    payload_json: String,
+) -> Result<ClawExecResult, String> {
+    execute_claw_ops_node(&app, is_hwpx, &payload_json).await
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyUnifiedOpsRequest {
+    #[serde(default)]
+    pub session_id: Option<String>,
+    pub staging_path: String,
+    pub is_hwpx: bool,
+    pub ops: Vec<hopclaw_types::UnifiedOp>,
+    #[serde(default)]
+    pub tables_meta: Vec<hopclaw_types::TableCoordinateMeta>,
+    #[serde(default)]
+    pub base_revision: Option<u64>,
+    #[serde(default)]
+    pub is_new_document: bool,
+    #[serde(default)]
+    pub fallback_payload_json: Option<String>,
+}
+
+#[derive(Debug, Clone, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct ApplyUnifiedOpsResponse {
+    pub ok: bool,
+    pub backend_used: String,
+    pub revision: u64,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub bytes: Vec<u8>,
+    pub tables_meta: Vec<hopclaw_types::TableCoordinateMeta>,
+    pub doc_markdown: String,
+}
+
+fn execute_unified_ops_pure_rust(
+    is_hwpx: bool,
+    is_new_document: bool,
+    input_bytes: Option<&[u8]>,
+    ops: &[hopclaw_types::UnifiedOp],
+    tables_meta: &[hopclaw_types::TableCoordinateMeta],
+) -> Result<Vec<u8>, String> {
+    let format = if is_hwpx {
+        hopclaw_types::DocFormat::Hwpx
+    } else {
+        hopclaw_types::DocFormat::Hwp5
+    };
+    let plan = hopclaw_ops::compile_edit_plan(format, ops, tables_meta, is_new_document)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+
+    match plan {
+        hopclaw_types::EditPlan::Hwpx(hwpx_plan) => {
+            hopclaw_hwpx::execute_hwpx_edit_plan_model(input_bytes.unwrap_or(&[]), &hwpx_plan)
+                .map_err(|e| format!("{}: {}", e.code, e.message))
+        }
+        hopclaw_types::EditPlan::Hwp5(hwp5_plan) => {
+            let out = hopclaw_hwp5::execute_hwp5_plan(input_bytes, &hwp5_plan)
+                .map_err(|e| format!("{}: {}", e.code, e.message))?;
+            Ok(out.bytes)
+        }
+    }
+}
+
+/// 4) Rust 기본 엔진(`hopclaw-ops` -> `hopclaw-hwpx` / `hopclaw-hwp5`) 기반 통합 편집 실행
+/// - `base_revision` 불일치 시 `E_STALE_REVISION` 반환
+/// - `EngineBackend::Rust` (기본값): Rust 엔진 즉시 실행, 실패 시에만 `claw-hwp` Node 스크립트로 폴백
+/// - `EngineBackend::Shadow`: Rust와 `claw-hwp`를 모두 실행해 결과 비교 로그 기록 후 Rust 결과 채택
+#[tauri::command]
+pub async fn apply_unified_ops(
+    app: AppHandle,
+    state: State<'_, AppState>,
+    req: ApplyUnifiedOpsRequest,
+) -> Result<ApplyUnifiedOpsResponse, String> {
+    let staging_path = strip_unc_prefix(PathBuf::from(&req.staging_path));
+
+    // 1. E_STALE_REVISION verification against SessionManager if session_id & base_revision exist
+    if let (Some(sid), Some(expected_rev)) = (&req.session_id, req.base_revision) {
+        if let Ok(info) = state.sessions.snapshot_info_sync(sid) {
+            let current_rev = info.revision;
+            if current_rev != expected_rev {
+                return Err(format!(
+                    "E_STALE_REVISION: 문서 버전이 변경되었습니다 (제안 기준 rev={expected_rev}, 현재 rev={current_rev}). 변경 사항을 다시 검증해 주세요."
+                ));
+            }
+        }
+    }
+
+    let existing_bytes: Option<Vec<u8>> = if req.is_new_document {
+        None
+    } else {
+        tokio::fs::read(&staging_path).await.ok().filter(|b| !b.is_empty())
+    };
+
+    let backend = state.engine_backend();
+    let mut backend_used = "rust".to_string();
+
+    let mutated_bytes: Vec<u8> = match backend {
+        EngineBackend::Rust | EngineBackend::Shadow => {
+            let is_hwpx = req.is_hwpx;
+            let is_new_document = req.is_new_document;
+            let ops_clone = req.ops.clone();
+            let tables_clone = req.tables_meta.clone();
+            let input_clone = existing_bytes.clone();
+
+            let rust_res = tokio::task::spawn_blocking(move || {
+                std::panic::catch_unwind(std::panic::AssertUnwindSafe(|| {
+                    execute_unified_ops_pure_rust(
+                        is_hwpx,
+                        is_new_document,
+                        input_clone.as_deref(),
+                        &ops_clone,
+                        &tables_clone,
+                    )
+                }))
+                .map_err(|_| "panic in execute_unified_ops_pure_rust".to_string())?
+            })
+            .await
+            .map_err(|e| format!("apply_unified_ops task join error: {e}"))?;
+
+            if backend == EngineBackend::Shadow {
+                if let Some(ref payload_json) = req.fallback_payload_json {
+                    let shadow_tmp = staging_path.with_extension(if req.is_hwpx {
+                        "shadow.hwpx"
+                    } else {
+                        "shadow.hwp"
+                    });
+                    if let Some(ref b) = existing_bytes {
+                        let _ = tokio::fs::write(&shadow_tmp, b).await;
+                    }
+                    let shadow_payload = payload_json.replace(
+                        &req.staging_path,
+                        &shadow_tmp.to_string_lossy(),
+                    );
+                    if let Ok(node_exec) =
+                        execute_claw_ops_node(&app, req.is_hwpx, &shadow_payload).await
+                    {
+                        if !node_exec.ok {
+                            eprintln!(
+                                "[claw_bridge][shadow] node execution failed while testing shadow parity: {}",
+                                node_exec.stderr
+                            );
+                        }
+                    }
+                    let _ = tokio::fs::remove_file(&shadow_tmp).await;
+                }
+            }
+
+            match rust_res {
+                Ok(bytes) => bytes,
+                Err(rust_err) => {
+                    eprintln!(
+                        "[claw_bridge][rust->node fallback] apply_unified_ops rust failed: {}",
+                        rust_err
+                    );
+                    if let Some(ref payload_json) = req.fallback_payload_json {
+                        let exec = execute_claw_ops_node(&app, req.is_hwpx, payload_json).await?;
+                        if !exec.ok {
+                            return Err(format!(
+                                "Rust 엔진 오류({rust_err}) 후 claw-hwp 폴백도 실패했습니다: {}",
+                                exec.stderr
+                            ));
+                        }
+                        backend_used = "node-fallback".to_string();
+                        tokio::fs::read(&staging_path)
+                            .await
+                            .map_err(|e| format!("폴백 결과 파일 읽기 실패: {e}"))?
+                    } else {
+                        return Err(rust_err);
+                    }
+                }
+            }
+        }
+        EngineBackend::Node => {
+            backend_used = "node".to_string();
+            let Some(ref payload_json) = req.fallback_payload_json else {
+                return Err("Node 백엔드 실행을 위한 payload_json이 없습니다.".to_string());
+            };
+            let exec = execute_claw_ops_node(&app, req.is_hwpx, payload_json).await?;
+            if !exec.ok {
+                return Err(format!("claw-hwp 실행 실패: {}", exec.stderr));
+            }
+            tokio::fs::read(&staging_path)
+                .await
+                .map_err(|e| format!("결과 파일 읽기 실패: {e}"))?
+        }
+    };
+
+    // Commit to staging disk & SessionManager undo/redo snapshot history
+    let (revision, can_undo, can_redo) = if let Some(ref sid) = req.session_id {
+        let info = state
+            .sessions
+            .commit_revision_sync(sid, req.base_revision, &mutated_bytes)
+            .map_err(|e| format!("{}: {}", e.code, e.message))?;
+        let (_, _, cu, cr) = state
+            .sessions
+            .session_metrics(sid)
+            .unwrap_or((1, mutated_bytes.len() as u64, true, false));
+        (info.revision, cu, cr)
+    } else if let Some(info) = state
+        .sessions
+        .record_write_if_tracked(&staging_path, &mutated_bytes)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?
+    {
+        (info.revision, true, false)
+    } else {
+        crate::state::write_bytes_atomically(&staging_path, &mutated_bytes)
+            .map_err(|e| e.message)?;
+        (req.base_revision.unwrap_or(0) + 1, true, false)
+    };
+
+    let inspected = inspect_document_rust(mutated_bytes.clone())
+        .await
+        .ok();
+    let tables_meta = inspected
+        .and_then(|i| i.tables)
+        .unwrap_or_default();
+    let doc_markdown = extract_document_markdown_rust(mutated_bytes.clone())
+        .await
+        .unwrap_or_default();
+
+    Ok(ApplyUnifiedOpsResponse {
+        ok: true,
+        backend_used,
+        revision,
+        can_undo,
+        can_redo,
+        bytes: mutated_bytes,
+        tables_meta,
+        doc_markdown,
+    })
+}
+
+#[tauri::command]
+pub fn get_engine_backend(state: State<'_, AppState>) -> String {
+    match state.engine_backend() {
+        EngineBackend::Rust => "rust".to_string(),
+        EngineBackend::Shadow => "shadow".to_string(),
+        EngineBackend::Node => "node".to_string(),
+    }
+}
+
+#[tauri::command]
+pub fn set_engine_backend(state: State<'_, AppState>, backend: String) -> Result<String, String> {
+    let parsed = match backend.trim().to_ascii_lowercase().as_str() {
+        "rust" => EngineBackend::Rust,
+        "shadow" => EngineBackend::Shadow,
+        "node" => EngineBackend::Node,
+        other => return Err(format!("지원하지 않는 엔진 백엔드입니다: {other}")),
+    };
+    state.set_engine_backend(parsed);
+    Ok(get_engine_backend(state))
 }

@@ -265,9 +265,9 @@ fn splice_pic_into_cell(
     sec.records[lh_idx].body[0..2].copy_from_slice(&(old_n_paras + 1).to_le_bytes());
 
     // Clear last_in_list on prior last paragraph of cell before appending
-    for k in (lh_idx + 1)..end_rec {
-        if sec.records[k].tag == tag::PARA_HEADER && sec.records[k].level == cell_lvl {
-            if let Ok(mut ph) = ParaHeaderMut::wrap(&mut sec.records[k].body) {
+    for rec in sec.records.iter_mut().take(end_rec).skip(lh_idx + 1) {
+        if rec.tag == tag::PARA_HEADER && rec.level == cell_lvl {
+            if let Ok(mut ph) = ParaHeaderMut::wrap(&mut rec.body) {
                 if ph.is_last_in_list() {
                     ph.set_last_in_list(false);
                 }

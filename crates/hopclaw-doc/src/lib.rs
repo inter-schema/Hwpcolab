@@ -55,7 +55,10 @@ pub use layout::{
     compare_layout_reports, format_layout_report_for_prompt, inspect_layout_from_source,
     measure_korean_text_pt, DocumentLayoutSource, HU_PER_MM, HU_PER_PX, PX_PER_MM,
 };
-pub use rhwp_adapter::{inspect_document_bytes, inspect_hwp5_cfb_summary, is_hwp5_cfb_bytes};
+pub use rhwp_adapter::{
+    extract_document_markdown_bytes, inspect_document_bytes, inspect_hwp5_cfb_summary,
+    is_hwp5_cfb_bytes,
+};
 pub use strangler::{
     inspect_shadow_diff, markdown_shadow_diff, parse_engine_backend, resolve_engine_backend_from_env,
 };

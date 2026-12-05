@@ -10,27 +10,31 @@ export type LayoutIssueCode =
   | "TABLE_EXCEEDS_PAGE";
 
 export interface CellLayoutInfo {
-  cellIdx: number;
+  cellIdx?: number;
   row: number;
   col: number;
-  rowSpan: number;
-  colSpan: number;
+  rowSpan?: number;
+  colSpan?: number;
   widthMm: number;
   heightMm: number;
-  availWidthMm: number;
-  availHeightMm: number;
-  estimatedLines: number;
-  contentHeightMm: number;
-  isVerticalOverflow: boolean;
-  isHorizontalOverflow: boolean;
+  availWidthMm?: number;
+  availHeightMm?: number;
+  estimatedLines?: number;
+  contentHeightMm?: number;
+  isVerticalOverflow?: boolean;
+  isHorizontalOverflow?: boolean;
   overflowAmountMm: number;
-  text: string;
+  text?: string;
+  textLength?: number;
+  lines?: number;
+  hasOverflow?: boolean;
 }
 
 export interface LayoutIssue {
-  id: string;
-  code: LayoutIssueCode;
-  severity: "error" | "warning";
+  id?: string;
+  code?: LayoutIssueCode;
+  type?: string;
+  severity: "error" | "warning" | "high";
   message: string;
   cell?: {
     tableIndex: number;
@@ -39,10 +43,10 @@ export interface LayoutIssue {
     ctrl?: number;
     row: number;
     col: number;
-    cellIdx: number;
+    cellIdx?: number;
   };
   tableIndex?: number;
-  metrics: {
+  metrics?: {
     cellHeightMm?: number;
     contentHeightMm?: number;
     overflowMm?: number;
@@ -55,16 +59,21 @@ export interface LayoutIssue {
 }
 
 export interface LayoutReport {
-  timestamp: number;
-  tableCount: number;
-  issuesCount: number;
+  timestamp?: number;
+  pageCount?: number;
+  printableBoundsMm?: { widthMm: number; heightMm: number };
+  tableCount?: number;
+  issuesCount?: number;
+  totalOverflowMm?: number;
   issues: LayoutIssue[];
   tables: Array<{
     tableIndex: number;
-    section: number;
-    para: number;
-    ctrl: number;
-    cellCount: number;
+    section?: number;
+    para?: number;
+    ctrl?: number;
+    rowCount?: number;
+    colCount?: number;
+    cellCount?: number;
     tableWidthMm?: number;
     printableWidthMm?: number;
     cells: CellLayoutInfo[];
@@ -345,27 +354,29 @@ export async function inspectDocumentBytes(
  * LayoutReport를 LLM 프롬프트 또는 검토 화면에 표시하기 위한 마크다운 텍스트로 포맷팅합니다.
  */
 export function formatLayoutReportForPrompt(report: LayoutReport): string {
-  if (report.issuesCount === 0) {
-    return `[레이아웃 검사 결과: 정상] 표 ${report.tableCount}개에 대해 시각적 넘침이나 여백 침범 이슈가 검출되지 않았습니다.`;
+  const issuesCount = report.issuesCount ?? report.issues.length;
+  const tableCount = report.tableCount ?? report.tables.length;
+  if (issuesCount === 0) {
+    return `[레이아웃 검사 결과: 정상] 표 ${tableCount}개에 대해 시각적 넘침이나 여백 침범 이슈가 검출되지 않았습니다.`;
   }
 
   const lines: string[] = [
-    `[레이아웃 검사 결과: 이슈 ${report.issuesCount}건 검출]`,
-    `총 ${report.tableCount}개의 표에서 발견된 문제 목록:`,
+    `[레이아웃 검사 결과: 이슈 ${issuesCount}건 검출]`,
+    `총 ${tableCount}개의 표에서 발견된 문제 목록:`,
   ];
 
   for (let i = 0; i < report.issues.length; i++) {
     const iss = report.issues[i];
     if (iss.code === "CELL_OVERFLOW_V" && iss.cell) {
       lines.push(
-        `${i + 1}. [세로 넘침 / ${iss.severity}] 표 ${iss.cell.tableIndex} [행 ${iss.cell.row}, 열 ${iss.cell.col}]: 내용(${iss.metrics.contentHeightMm}mm) > 셀(${iss.metrics.cellHeightMm}mm) (+${iss.metrics.overflowMm}mm 초과, ${iss.metrics.lines}줄) | "${iss.text || ""}"`
+        `${i + 1}. [세로 넘침 / ${iss.severity}] 표 ${iss.cell.tableIndex} [행 ${iss.cell.row}, 열 ${iss.cell.col}]: 내용(${iss.metrics?.contentHeightMm}mm) > 셀(${iss.metrics?.cellHeightMm}mm) (+${iss.metrics?.overflowMm}mm 초과, ${iss.metrics?.lines}줄) | "${iss.text || ""}"`
       );
     } else if (iss.code === "TABLE_EXCEEDS_PAGE") {
       lines.push(
-        `${i + 1}. [표 폭 초과 / ${iss.severity}] 표 ${iss.tableIndex}: 표 너비 ${iss.metrics.tableWidthMm}mm > 인쇄 영역 ${iss.metrics.printableWidthMm}mm (+${iss.metrics.overflowWidthMm}mm 여백 침범)`
+        `${i + 1}. [표 폭 초과 / ${iss.severity}] 표 ${iss.tableIndex}: 표 너비 ${iss.metrics?.tableWidthMm}mm > 인쇄 영역 ${iss.metrics?.printableWidthMm}mm (+${iss.metrics?.overflowWidthMm}mm 여백 침범)`
       );
     } else {
-      lines.push(`${i + 1}. [${iss.code} / ${iss.severity}] ${iss.message}`);
+      lines.push(`${i + 1}. [${iss.code || iss.type || "ISSUE"} / ${iss.severity}] ${iss.message}`);
     }
   }
 
@@ -393,7 +404,8 @@ export function compareLayoutReports(
   const newIssues = after.issues.filter((i) => !beforeIds.has(i.id));
 
   // ok is true if no new issues were introduced, and all previous issues were resolved (or strictly decreased)
-  const ok = newIssues.length === 0 && (after.issuesCount === 0 || resolvedIssues.length > 0);
+  const afterIssuesCount = after.issuesCount ?? after.issues.length;
+  const ok = newIssues.length === 0 && (afterIssuesCount === 0 || resolvedIssues.length > 0);
 
   const parts: string[] = [];
   if (resolvedIssues.length > 0) parts.push(`해결된 이슈: ${resolvedIssues.length}건`);

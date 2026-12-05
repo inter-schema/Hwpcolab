@@ -1,48 +1,28 @@
-import { VirtualScroll } from './virtual-scroll';
-
 export class CoordinateSystem {
-  constructor(private virtualScroll: VirtualScroll) {}
-
-  /** 뷰포트 좌표 → 문서 좌표 */
-  viewportToDocument(
-    vx: number,
-    vy: number,
-    scrollX: number,
-    scrollY: number,
+  public static pageToScreen(
+    pageX: number,
+    pageY: number,
+    zoom: number,
+    pageLeft: number,
+    pageTop: number,
   ): { x: number; y: number } {
-    return { x: vx + scrollX, y: vy + scrollY };
-  }
-
-  /** 문서 좌표 → 페이지 좌표 + 페이지 인덱스 */
-  documentToPage(dx: number, dy: number): { pageIdx: number; x: number; y: number } {
-    const pageIdx = this.virtualScroll.getPageAtY(dy);
     return {
-      pageIdx,
-      x: dx,
-      y: dy - this.virtualScroll.getPageOffset(pageIdx),
+      x: pageLeft + pageX * zoom,
+      y: pageTop + pageY * zoom,
     };
   }
 
-  /** 페이지 좌표 → 문서 좌표 */
-  pageToDocument(pageIdx: number, px: number, py: number): { x: number; y: number } {
-    return {
-      x: px,
-      y: py + this.virtualScroll.getPageOffset(pageIdx),
-    };
-  }
-
-  /** 페이지 좌표 → 뷰포트 좌표 */
-  pageToViewport(
-    pageIdx: number,
-    px: number,
-    py: number,
-    scrollX: number,
-    scrollY: number,
+  public static screenToPage(
+    screenX: number,
+    screenY: number,
+    zoom: number,
+    pageLeft: number,
+    pageTop: number,
   ): { x: number; y: number } {
-    const doc = this.pageToDocument(pageIdx, px, py);
+    const safeZoom = zoom || 1;
     return {
-      x: doc.x - scrollX,
-      y: doc.y - scrollY,
+      x: (screenX - pageLeft) / safeZoom,
+      y: (screenY - pageTop) / safeZoom,
     };
   }
 }

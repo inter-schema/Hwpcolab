@@ -837,7 +837,7 @@ impl AppState {
             .or_else(|_| std::env::var("HOPCLAW_ENGINE_BACKEND"))
             .ok()
             .and_then(|v| parse_engine_backend(&v))
-            .unwrap_or(EngineBackend::Node);
+            .unwrap_or(EngineBackend::Rust);
 
         Self {
             active_llm_cancels: Arc::new(Mutex::new(HashMap::new())),
@@ -851,7 +851,7 @@ impl AppState {
         self.engine_backend
             .read()
             .map(|guard| *guard)
-            .unwrap_or(EngineBackend::Node)
+            .unwrap_or(EngineBackend::Rust)
     }
 
     pub fn set_engine_backend(&self, backend: EngineBackend) {

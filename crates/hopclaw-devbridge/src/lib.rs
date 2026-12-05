@@ -58,9 +58,9 @@ impl DevBridgeConfig {
             .as_deref()
             .map(str::trim)
         {
-            Some("rust") => EngineBackend::Rust,
+            Some("node") => EngineBackend::Node,
             Some("shadow") => EngineBackend::Shadow,
-            _ => EngineBackend::Node,
+            _ => EngineBackend::Rust,
         };
         Self {
             root_dir,
@@ -84,20 +84,23 @@ pub struct DevBridgeState {
     active_http_cancels: Arc<Mutex<HashMap<String, CancelEntry>>>,
     next_cancel_token: AtomicU64,
     mock_default_hwp_app_enabled: Mutex<bool>,
+    engine_backend: Mutex<EngineBackend>,
 }
 
 impl DevBridgeState {
     pub fn new(config: DevBridgeConfig) -> Self {
-        Self::with_hwpx_validator(config, Arc::new(default_is_valid_hwpx_zip))
+        Self::with_hwpx_validator(config, Arc::new(hopclaw_hwpx::is_valid_hwpx_package))
     }
 
     pub fn with_hwpx_validator(config: DevBridgeConfig, hwpx_validator: HwpxValidator) -> Self {
+        let initial_backend = config.engine_backend;
         Self {
             config,
             hwpx_validator,
             active_http_cancels: Arc::new(Mutex::new(HashMap::new())),
             next_cancel_token: AtomicU64::new(1),
             mock_default_hwp_app_enabled: Mutex::new(false),
+            engine_backend: Mutex::new(initial_backend),
         }
     }
 }
@@ -361,6 +364,20 @@ pub async fn handle_bridge_command(
         "inspect_document" => {
             let raw = arg_str(args, &["filePath", "file_path"]).unwrap_or("");
             let target = resolve_against_root(&state.config.root_dir, raw);
+            let backend = state
+                .engine_backend
+                .lock()
+                .map(|g| *g)
+                .unwrap_or(EngineBackend::Rust);
+
+            if matches!(backend, EngineBackend::Rust | EngineBackend::Shadow) {
+                if let Ok(bytes) = fs::read(&target) {
+                    if let Ok(res) = hopclaw_doc::inspect_document_bytes(&bytes, true) {
+                        return serde_json::to_value(res).map_err(|e| e.to_string());
+                    }
+                }
+            }
+
             let script = state.config.scripts_dir.join("extract_text.js");
             let output = new_node_command()
                 .arg(&script)
@@ -383,6 +400,20 @@ pub async fn handle_bridge_command(
         "extract_markdown" => {
             let raw = arg_str(args, &["filePath", "file_path"]).unwrap_or("");
             let target = resolve_against_root(&state.config.root_dir, raw);
+            let backend = state
+                .engine_backend
+                .lock()
+                .map(|g| *g)
+                .unwrap_or(EngineBackend::Rust);
+
+            if matches!(backend, EngineBackend::Rust | EngineBackend::Shadow) {
+                if let Ok(bytes) = fs::read(&target) {
+                    if let Ok(md) = hopclaw_doc::extract_document_markdown_bytes(&bytes) {
+                        return Ok(Value::String(md));
+                    }
+                }
+            }
+
             let script = state.config.scripts_dir.join("extract_text.js");
             let output = new_node_command()
                 .arg(&script)
@@ -411,6 +442,154 @@ pub async fn handle_bridge_command(
                 .join(if is_hwpx { "hwpx-edit.js" } else { "create.js" });
             let result = run_claw_script_with_stdin(&script, payload_json, 30_000).await?;
             Ok(serde_json::to_value(result).map_err(|e| e.to_string())?)
+        }
+
+        "apply_unified_ops" => {
+            let req_val = args.get("req").unwrap_or(args);
+            let staging_raw = arg_str(req_val, &["stagingPath", "staging_path"]).unwrap_or("");
+            let staging_path = resolve_against_root(&state.config.root_dir, staging_raw);
+            let is_hwpx = arg_bool(req_val, &["isHwpx", "is_hwpx"]).unwrap_or(false);
+            let is_new_doc = arg_bool(req_val, &["isNewDocument", "is_new_document"]).unwrap_or(false);
+            let base_rev = req_val
+                .get("baseRevision")
+                .or_else(|| req_val.get("base_revision"))
+                .and_then(|v| v.as_u64())
+                .unwrap_or(0);
+            let ops: Vec<hopclaw_types::UnifiedOp> = req_val
+                .get("ops")
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| format!("Invalid UnifiedOp array: {e}"))?
+                .unwrap_or_default();
+            let tables_meta: Vec<hopclaw_types::TableCoordinateMeta> = req_val
+                .get("tablesMeta")
+                .or_else(|| req_val.get("tables_meta"))
+                .cloned()
+                .map(serde_json::from_value)
+                .transpose()
+                .map_err(|e| format!("Invalid tablesMeta array: {e}"))?
+                .unwrap_or_default();
+            let fallback_payload =
+                arg_str(req_val, &["fallbackPayloadJson", "fallback_payload_json"]);
+
+            let existing_bytes = if is_new_doc {
+                None
+            } else {
+                fs::read(&staging_path).ok().filter(|b| !b.is_empty())
+            };
+
+            let backend = state
+                .engine_backend
+                .lock()
+                .map(|g| *g)
+                .unwrap_or(EngineBackend::Rust);
+
+            let format = if is_hwpx {
+                hopclaw_types::DocFormat::Hwpx
+            } else {
+                hopclaw_types::DocFormat::Hwp5
+            };
+
+            let mut backend_used = "rust";
+            let rust_attempt = if matches!(backend, EngineBackend::Rust | EngineBackend::Shadow) {
+                hopclaw_ops::compile_edit_plan(format, &ops, &tables_meta, is_new_doc)
+                    .map_err(|e| format!("{}: {}", e.code, e.message))
+                    .and_then(|plan| match plan {
+                        hopclaw_types::EditPlan::Hwpx(p) => {
+                            hopclaw_hwpx::execute_hwpx_edit_plan_model(
+                                existing_bytes.as_deref().unwrap_or(&[]),
+                                &p,
+                            )
+                            .map_err(|e| format!("{}: {}", e.code, e.message))
+                        }
+                        hopclaw_types::EditPlan::Hwp5(p) => {
+                            hopclaw_hwp5::execute_hwp5_plan(existing_bytes.as_deref(), &p)
+                                .map(|o| o.bytes)
+                                .map_err(|e| format!("{}: {}", e.code, e.message))
+                        }
+                    })
+            } else {
+                Err("Node backend configured".to_string())
+            };
+
+            let mutated_bytes = match rust_attempt {
+                Ok(bytes) => {
+                    fs::write(&staging_path, &bytes).map_err(|e| e.to_string())?;
+                    bytes
+                }
+                Err(rust_err) => {
+                    if let Some(payload_json) = fallback_payload {
+                        backend_used = if backend == EngineBackend::Node {
+                            "node"
+                        } else {
+                            "node-fallback"
+                        };
+                        let script = state
+                            .config
+                            .scripts_dir
+                            .join(if is_hwpx { "hwpx-edit.js" } else { "create.js" });
+                        let res = run_claw_script_with_stdin(&script, payload_json, 30_000).await?;
+                        if !res.ok {
+                            return Err(format!(
+                                "Rust 엔진({rust_err}) 및 claw-hwp 폴백 실패: {}",
+                                res.stderr
+                            ));
+                        }
+                        fs::read(&staging_path).map_err(|e| e.to_string())?
+                    } else {
+                        return Err(rust_err);
+                    }
+                }
+            };
+
+            let inspected = hopclaw_doc::inspect_document_bytes(&mutated_bytes, true).ok();
+            let new_tables = inspected.and_then(|i| i.tables).unwrap_or_default();
+            let md = hopclaw_doc::extract_document_markdown_bytes(&mutated_bytes)
+                .unwrap_or_default();
+
+            Ok(json!({
+                "ok": true,
+                "backendUsed": backend_used,
+                "revision": base_rev + 1,
+                "canUndo": true,
+                "canRedo": false,
+                "bytes": mutated_bytes,
+                "tablesMeta": new_tables,
+                "docMarkdown": md,
+            }))
+        }
+
+        "get_engine_backend" => {
+            let backend = state
+                .engine_backend
+                .lock()
+                .map(|g| *g)
+                .unwrap_or(EngineBackend::Rust);
+            let name = match backend {
+                EngineBackend::Rust => "rust",
+                EngineBackend::Shadow => "shadow",
+                EngineBackend::Node => "node",
+            };
+            Ok(Value::String(name.to_string()))
+        }
+
+        "set_engine_backend" => {
+            let raw = arg_str(args, &["backend"]).unwrap_or("rust");
+            let parsed = match raw.trim().to_ascii_lowercase().as_str() {
+                "node" => EngineBackend::Node,
+                "shadow" => EngineBackend::Shadow,
+                _ => EngineBackend::Rust,
+            };
+            if let Ok(mut guard) = state.engine_backend.lock() {
+                *guard = parsed;
+            }
+            let name = match parsed {
+                EngineBackend::Rust => "rust",
+                EngineBackend::Shadow => "shadow",
+                EngineBackend::Node => "node",
+            };
+            Ok(Value::String(name.to_string()))
         }
 
         "call_llm_http" => {
@@ -515,46 +694,6 @@ fn parse_byte_array(value: Option<&Value>) -> Result<Vec<u8>, String> {
         out.push(b);
     }
     Ok(out)
-}
-
-/// Lightweight HWPX ZIP/OWPML structural check used as default when `hopclaw-hwpx` is not plugged in.
-fn default_is_valid_hwpx_zip(bytes: &[u8]) -> bool {
-    let Ok(mut archive) = zip::ZipArchive::new(Cursor::new(bytes)) else {
-        return false;
-    };
-    if archive.is_empty() {
-        return false;
-    }
-    let Ok(mut mimetype_entry) = archive.by_index(0) else {
-        return false;
-    };
-    if mimetype_entry.name() != "mimetype"
-        || mimetype_entry.compression() != zip::CompressionMethod::Stored
-    {
-        return false;
-    }
-    let mut mime_buf = String::new();
-    if mimetype_entry.read_to_string(&mut mime_buf).is_err() || mime_buf != "application/hwp+zip" {
-        return false;
-    }
-    drop(mimetype_entry);
-
-    let mut has_header = false;
-    let mut has_section0 = false;
-    let mut has_hpf = false;
-    for i in 0..archive.len() {
-        if let Ok(entry) = archive.by_index(i) {
-            let name = entry.name();
-            if name.eq_ignore_ascii_case("Contents/header.xml") {
-                has_header = true;
-            } else if name.eq_ignore_ascii_case("Contents/section0.xml") {
-                has_section0 = true;
-            } else if name.eq_ignore_ascii_case("Contents/content.hpf") {
-                has_hpf = true;
-            }
-        }
-    }
-    has_header && has_section0 && has_hpf
 }
 
 fn validate_hwp5_if_cfb(bytes: &[u8]) -> Result<(), String> {

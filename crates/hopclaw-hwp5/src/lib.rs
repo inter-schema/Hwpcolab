@@ -19,8 +19,8 @@ pub use docinfo::{
 };
 pub use error::{Hwp5Error, Result};
 pub use executor::{
-    error_to_model, execute_hwp5_plan, inspect_hwp5, reject_unsupported_unified_op,
-    Hwp5ExecOutput, Hwp5Inspector, BLANK_HWP_TEMPLATE,
+    error_to_model, execute_hwp5_plan, extract_hwp5_markdown, inspect_hwp5,
+    reject_unsupported_unified_op, Hwp5ExecOutput, Hwp5Inspector, BLANK_HWP_TEMPLATE,
 };
 pub use record::{parse_records, serialize_records, subtree_end, tag, RawRecord};
 pub use section::{

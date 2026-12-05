@@ -3,18 +3,20 @@
 
 use hopclaw_types::{EngineBackend, InspectDocumentResult};
 
-/// Parse `engine.backend` string (`"node"`, `"rust"`, `"shadow"`), defaulting to `EngineBackend::Node`.
+/// Parse `engine.backend` string (`"node"`, `"rust"`, `"shadow"`), defaulting to `EngineBackend::Rust`.
 pub fn parse_engine_backend(raw: Option<&str>) -> EngineBackend {
     match raw.map(str::trim).map(str::to_ascii_lowercase).as_deref() {
-        Some("rust") => EngineBackend::Rust,
+        Some("node") => EngineBackend::Node,
         Some("shadow") => EngineBackend::Shadow,
-        _ => EngineBackend::Node,
+        _ => EngineBackend::Rust,
     }
 }
 
-/// Resolve the configured backend from `HOPCLAW_ENGINE_BACKEND` env var (default: `Node`).
+/// Resolve the configured backend from `HOPCLAW_ENGINE_BACKEND` env var (default: `Rust`).
 pub fn resolve_engine_backend_from_env() -> EngineBackend {
-    let val = std::env::var("HOPCLAW_ENGINE_BACKEND").ok();
+    let val = std::env::var("HOPCLAW_ENGINE_BACKEND")
+        .or_else(|_| std::env::var("HOP_ENGINE_BACKEND"))
+        .ok();
     parse_engine_backend(val.as_deref())
 }
 

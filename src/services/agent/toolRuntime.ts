@@ -475,18 +475,43 @@ export class ToolRuntime {
         false
       );
 
-      const clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>(
-        "execute_claw_ops",
-        {
-          isHwpx: this.isHwpx,
-          payloadJson: payload.stdinJson,
+      let clawRes: { ok: boolean; stdout_json?: any; stderr?: string } | null = null;
+      try {
+        const unifiedRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>(
+          "apply_unified_ops",
+          {
+            req: {
+              sessionId: null,
+              stagingPath: trialPath,
+              isHwpx: this.isHwpx,
+              ops: unmaskedTrialOps,
+              tablesMeta: this.tablesMeta,
+              isNewDocument: false,
+              fallbackPayloadJson: payload.stdinJson,
+            },
+          }
+        );
+        if (unifiedRes && typeof unifiedRes.ok === "boolean") {
+          clawRes = unifiedRes;
         }
-      );
+      } catch {
+        // Fallback to execute_claw_ops below
+      }
 
-      if (!clawRes.ok) {
+      if (!clawRes) {
+        clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>(
+          "execute_claw_ops",
+          {
+            isHwpx: this.isHwpx,
+            payloadJson: payload.stdinJson,
+          }
+        );
+      }
+
+      if (!clawRes || !clawRes.ok) {
         return JSON.stringify({
           ok: false,
-          error: clawRes.stderr || "Claw execution error",
+          error: clawRes?.stderr || "Claw execution error",
         });
       }
 

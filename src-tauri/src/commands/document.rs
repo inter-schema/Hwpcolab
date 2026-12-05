@@ -15,9 +15,15 @@ fn has_zip_local_file_header(bytes: &[u8]) -> bool {
 
 /// 1) 네이티브 파일 열기 다이얼로그 (.hwp, .hwpx, .xlsx, .pdf, .png 등)
 #[tauri::command]
-pub async fn pick_local_file(extensions: Vec<String>) -> Result<Option<String>, String> {
+pub async fn pick_local_file(
+    app: AppHandle,
+    extensions: Vec<String>,
+) -> Result<Option<String>, String> {
     let ext_refs: Vec<&str> = extensions.iter().map(|s| s.as_str()).collect();
     let mut dialog = rfd::AsyncFileDialog::new();
+    if let Some(window) = app.get_webview_window("main") {
+        dialog = dialog.set_parent(&window);
+    }
     if !ext_refs.is_empty() {
         dialog = dialog.add_filter("Supported Files", &ext_refs);
     }
@@ -80,6 +86,70 @@ pub async fn create_blank_session(
         .sessions
         .create_blank(is_hwpx)
         .map_err(|err| err.message)
+}
+
+#[derive(Debug, Clone, Serialize, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct SessionRevisionPayload {
+    pub session_id: String,
+    pub revision: u64,
+    pub can_undo: bool,
+    pub can_redo: bool,
+    pub bytes: Vec<u8>,
+}
+
+/// 3-b) 디스크 스냅샷 기반 세션 Undo (`rev_N` -> `rev_{N-1}`)
+#[tauri::command]
+pub async fn undo_document_session(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<SessionRevisionPayload, String> {
+    let info = state
+        .sessions
+        .undo_sync(&session_id)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let bytes = state
+        .sessions
+        .read_staging_bytes_sync(&session_id)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let (_, _, can_undo, can_redo) = state
+        .sessions
+        .session_metrics(&session_id)
+        .unwrap_or((1, bytes.len() as u64, false, false));
+    Ok(SessionRevisionPayload {
+        session_id,
+        revision: info.revision,
+        can_undo,
+        can_redo,
+        bytes,
+    })
+}
+
+/// 3-c) 디스크 스냅샷 기반 세션 Redo (`rev_N` -> `rev_{N+1}`)
+#[tauri::command]
+pub async fn redo_document_session(
+    state: State<'_, AppState>,
+    session_id: String,
+) -> Result<SessionRevisionPayload, String> {
+    let info = state
+        .sessions
+        .redo_sync(&session_id)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let bytes = state
+        .sessions
+        .read_staging_bytes_sync(&session_id)
+        .map_err(|e| format!("{}: {}", e.code, e.message))?;
+    let (_, _, can_undo, can_redo) = state
+        .sessions
+        .session_metrics(&session_id)
+        .unwrap_or((1, bytes.len() as u64, false, false));
+    Ok(SessionRevisionPayload {
+        session_id,
+        revision: info.revision,
+        can_undo,
+        can_redo,
+        bytes,
+    })
 }
 
 /// Raw-byte IPC read returning `tauri::ipc::Response` (`ArrayBuffer` in WebView JS).
@@ -244,17 +314,23 @@ fn commit_staged_file_atomically(
 
 #[tauri::command]
 pub async fn commit_staging_to_original(
+    app: AppHandle,
     staging_path: String,
     original_path: String,
 ) -> Result<String, String> {
     let target = if original_path.trim().is_empty() {
-        let picked = rfd::AsyncFileDialog::new()
-            .add_filter("HWP/HWPX Document", &["hwp", "hwpx"])
+        let mut dialog = rfd::AsyncFileDialog::new()
+            .add_filter("HWP/HWPX Document", &["hwp", "hwpx"]);
+        if let Some(window) = app.get_webview_window("main") {
+            dialog = dialog.set_parent(&window);
+        }
+        let picked = dialog
             .save_file()
-            .await;
+            .await
+            .map(|file| file.path().to_string_lossy().to_string());
         match picked {
-            Some(file) => file.path().to_string_lossy().to_string(),
-            None => return Err("저장이 취소되었습니다.".to_string()),
+            Some(path) => path,
+            None => return Err("E_SAVE_CANCELLED: 저장이 취소되었습니다.".to_string()),
         }
     } else {
         original_path
@@ -266,13 +342,39 @@ pub async fn commit_staging_to_original(
     Ok(target)
 }
 
+pub(crate) fn resolve_startup_doc_arg<I, S>(args: I) -> Option<String>
+where
+    I: IntoIterator<Item = S>,
+    S: AsRef<str>,
+{
+    args.into_iter().skip(1).find_map(|raw| {
+        let arg = raw.as_ref().trim();
+        if arg.is_empty() || arg.starts_with('-') {
+            return None;
+        }
+        let path = PathBuf::from(arg);
+        let is_doc = path
+            .extension()
+            .and_then(|e| e.to_str())
+            .map(|ext| ext.eq_ignore_ascii_case("hwp") || ext.eq_ignore_ascii_case("hwpx"))
+            .unwrap_or(false);
+        if is_doc && path.is_file() {
+            Some(
+                path.canonicalize()
+                    .unwrap_or(path)
+                    .to_string_lossy()
+                    .to_string(),
+            )
+        } else {
+            None
+        }
+    })
+}
+
 /// 5) OS 파일 연결(.hwp/.hwpx 더블클릭) 등으로 실행 시 전달된 시작 파일 경로 조회
 #[tauri::command]
 pub fn get_startup_file() -> Option<String> {
-    std::env::args().skip(1).find(|arg| {
-        let lower = arg.to_lowercase();
-        (lower.ends_with(".hwp") || lower.ends_with(".hwpx")) && PathBuf::from(arg).exists()
-    })
+    resolve_startup_doc_arg(std::env::args())
 }
 
 #[derive(Serialize, Deserialize, Clone, Debug)]
@@ -350,6 +452,7 @@ pub async fn set_hwp_default_app(
     fs::create_dir_all(&config_dir).map_err(|e| e.to_string())?;
     let flag_path = config_dir.join("default_hwp_app.json");
 
+    #[cfg_attr(not(target_os = "windows"), allow(unused_mut))]
     let mut backups: std::collections::HashMap<String, String> = fs::read_to_string(&flag_path)
         .ok()
         .and_then(|s| serde_json::from_str::<serde_json::Value>(&s).ok())
@@ -515,5 +618,27 @@ mod tests {
         let mut bad_headers = tauri::http::HeaderMap::new();
         bad_headers.insert("x-file-path", "%FF%FE.hwpx".parse().unwrap());
         assert!(parse_write_file_bytes_request(&raw, &bad_headers).is_err());
+    }
+
+    #[test]
+    fn resolve_startup_doc_arg_skips_flags_and_accepts_existing_hwp_hwpx() {
+        let dir = tempfile::tempdir().unwrap();
+        let doc = dir.path().join("sample.hwpx");
+        std::fs::write(&doc, b"PK\x03\x04").unwrap();
+        let missing = dir.path().join("missing.hwpx");
+        let txt = dir.path().join("notes.txt");
+        std::fs::write(&txt, b"hello").unwrap();
+
+        let args = vec![
+            "hop-claw".to_string(),
+            "--some-flag".to_string(),
+            txt.to_string_lossy().to_string(),
+            missing.to_string_lossy().to_string(),
+            doc.to_string_lossy().to_string(),
+        ];
+        let resolved = resolve_startup_doc_arg(&args);
+        assert!(resolved.is_some());
+        assert!(resolved.unwrap().ends_with("sample.hwpx"));
+        assert!(resolve_startup_doc_arg(["hop-claw", "--help"]).is_none());
     }
 }

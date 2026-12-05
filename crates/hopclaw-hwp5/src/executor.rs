@@ -537,3 +537,94 @@ fn apply_step(
         }
     }
 }
+
+/// Extract structured Markdown from an HWP 5.0 document in pure Rust, matching
+/// `extract_text.js --format markdown` (paragraphs + GFM pipe tables).
+pub fn extract_hwp5_markdown(bytes: &[u8]) -> Result<String> {
+    let mut pkg = Hwp5Container::open_bytes(bytes)?;
+    let mut lines: Vec<String> = Vec::new();
+
+    for sec_idx in 0..pkg.section_count() {
+        if sec_idx > 0 {
+            lines.push(String::new());
+        }
+        let sec = SectionDoc::parse(&pkg.read_section(sec_idx)?)?;
+        let top_paras = sec.top_level_para_indices();
+        let mut sec_tables = Vec::new();
+        table::walk_section_tables(&sec, sec_idx, &mut sec_tables)?;
+        let top_tables: Vec<&TableCoordinateMeta> = sec_tables
+            .iter()
+            .filter(|t| t.depth.unwrap_or(0) == 0)
+            .collect();
+
+        for (para_idx, &ph_idx) in top_paras.iter().enumerate() {
+            let para_end = top_paras
+                .get(para_idx + 1)
+                .copied()
+                .unwrap_or(sec.records.len());
+
+            for rec in &sec.records[(ph_idx + 1)..para_end] {
+                if rec.tag == tag::PARA_TEXT && rec.level == 1 {
+                    if let Ok(decoded) = crate::section::decode_para_text(&rec.body) {
+                        let trimmed = decoded.text.trim();
+                        if !trimmed.is_empty() {
+                            lines.push(trimmed.to_string());
+                        }
+                    }
+                    break;
+                }
+            }
+
+            for tbl in top_tables.iter().filter(|t| t.para == para_idx) {
+                emit_hwp5_markdown_table(tbl, &mut lines);
+            }
+        }
+    }
+
+    let mut out = lines.join("\n");
+    out.push('\n');
+    Ok(out)
+}
+
+fn emit_hwp5_markdown_table(tbl: &TableCoordinateMeta, lines: &mut Vec<String>) {
+    let rows = tbl.row_count;
+    let cols = tbl.col_count;
+    if rows == 0 || cols == 0 {
+        return;
+    }
+    let has_content = tbl.cells.iter().any(|c| !c.text.trim().is_empty());
+    if !has_content {
+        return;
+    }
+
+    let mut grid = vec![vec![" ".to_string(); cols]; rows];
+    for c in &tbl.cells {
+        if c.row < rows && c.col < cols {
+            let cleaned = c
+                .text
+                .replace('|', "\\|")
+                .replace('\n', " ")
+                .trim()
+                .to_string();
+            grid[c.row][c.col] = if cleaned.is_empty() {
+                " ".to_string()
+            } else {
+                cleaned
+            };
+        }
+    }
+
+    if let Some(last) = lines.last() {
+        if !last.is_empty() {
+            lines.push(String::new());
+        }
+    }
+    lines.push(format!("| {} |", grid[0].join(" | ")));
+    let sep = vec!["---"; cols];
+    lines.push(format!("| {} |", sep.join(" | ")));
+    for row in &grid[1..] {
+        lines.push(format!("| {} |", row.join(" | ")));
+    }
+    lines.push(String::new());
+}
+

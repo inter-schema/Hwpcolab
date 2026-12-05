@@ -310,22 +310,27 @@ fn hwpx_multi_section_and_mismatch_fallback() {
 }
 
 #[test]
-fn inspect_document_bytes_rejects_invalid_and_hwp5_cell_text_offline() {
+fn inspect_document_bytes_rejects_invalid_and_inspects_hwp5_natively() {
     assert!(hopclaw_doc::inspect_document_bytes(b"not a doc", false).is_err());
 
     let root = repo_root();
     let sample_hwp =
         std::fs::read(root.join("samples/demo_official_report.hwp")).unwrap();
-    let err = hopclaw_doc::inspect_document_bytes(&sample_hwp, true).unwrap_err();
-    let model: hopclaw_types::ErrorModel = err.into();
-    assert_eq!(model.code, ErrorCode::E_OP_UNSUPPORTED_FORMAT);
+    let res = hopclaw_doc::inspect_document_bytes(&sample_hwp, true).unwrap();
+    assert_eq!(res.file_type, "hwp");
+    assert!(res.section_count >= 1);
+    assert!(res.tables.is_some());
 }
 
 #[test]
 fn strangler_backend_parsing_and_shadow_diff() {
     use hopclaw_types::EngineBackend;
 
-    assert_eq!(hopclaw_doc::parse_engine_backend(None), EngineBackend::Node);
+    assert_eq!(hopclaw_doc::parse_engine_backend(None), EngineBackend::Rust);
+    assert_eq!(
+        hopclaw_doc::parse_engine_backend(Some("node")),
+        EngineBackend::Node
+    );
     assert_eq!(
         hopclaw_doc::parse_engine_backend(Some("RUST")),
         EngineBackend::Rust

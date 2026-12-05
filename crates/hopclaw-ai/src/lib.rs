@@ -32,7 +32,10 @@ pub use proxy::{
     LlmProxyRequest, LlmProxyResponse, LlmTransport, ReqwestLlmProxy, DEFAULT_TIMEOUT_MS,
     MAX_REQUEST_BODY_BYTES, MAX_RESPONSE_BODY_BYTES, MAX_TIMEOUT_MS, MIN_TIMEOUT_MS,
 };
-pub use secret_store::{SecretStore, StubSecretStore};
+pub use secret_store::{
+    default_secret_store, persistent_secret_store, EncryptedFileSecretVault, SecretStore,
+    StubSecretStore,
+};
 pub use tool_runtime::{is_read_only_tool, parse_tool_args, StepEmitter, ToolRuntime, ToolRuntimeConfig};
 pub use tool_schemas::{
     apply_trial_edits_tool_spec, default_v2_tools, inspect_layout_tool_spec,

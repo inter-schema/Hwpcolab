@@ -8,11 +8,12 @@ description = "Shared Rust type contracts, EditPlan IR, TableWalker, and storage
 
 [features]
 default = []
-# Gated off by default because `ts-rs` is not available in the offline registry cache yet.
-# Once `ts-rs` is vendored or fetched, add `ts-rs` as an optional dependency and wire `dep:ts-rs`.
-ts-bindings = []
+# Enable `ts-rs` TypeScript definition emission in CI / codegen tasks.
+ts-bindings = ["dep:ts-rs"]
 
 [dependencies]
 serde.workspace = true
 serde_json.workspace = true
 thiserror.workspace = true
+ts-rs = { workspace = true, optional = true }
+

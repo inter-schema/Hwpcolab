@@ -175,4 +175,6 @@ export interface DiffItem {
     heightBeforeMm?: number;
     heightAfterMm?: number;
   };
+  baseRevision?: number;
 }
+

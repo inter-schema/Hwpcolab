@@ -70,10 +70,16 @@ export const InlineQuickToolbar: React.FC<Props> = ({ position, onClose }) => {
       if (res.diffItems.length > 0) {
         await addProposedDiffs(res.diffItems);
       } else {
-        alert(res.summary || "제안된 수정 사항이 없습니다.");
+        useDocStore.getState().setStatusNotice({
+          type: "info",
+          message: res.summary || "제안된 수정 사항이 없습니다.",
+        });
       }
     } catch (err: any) {
-      alert(`AI 요청 오류: ${err?.message || err}`);
+      useDocStore.getState().setStatusNotice({
+        type: "error",
+        message: `AI 요청 오류: ${err?.message || err}`,
+      });
     } finally {
       setLoading(false);
       setCustomPrompt("");
@@ -104,8 +110,8 @@ export const InlineQuickToolbar: React.FC<Props> = ({ position, onClose }) => {
       onMouseDown={(e) => e.stopPropagation()}
       className="absolute z-40 bg-white/98 rounded-xl shadow-2xl border border-slate-200 p-2 flex flex-col gap-2 min-w-[350px] transform -translate-x-1/2 -translate-y-full transition-all pointer-events-auto"
       style={{
-        left: Math.max(250, Math.min(position.x, 680)),
-        top: Math.max(220, position.y),
+        left: Math.max(190, Math.min(position.x, typeof window !== "undefined" ? Math.max(220, window.innerWidth - 520) : 640)),
+        top: Math.max(160, Math.min(position.y, typeof window !== "undefined" ? Math.max(200, window.innerHeight - 120) : 600)),
       }}
     >
       {/* Quick Action Buttons */}
@@ -162,7 +168,10 @@ export const InlineQuickToolbar: React.FC<Props> = ({ position, onClose }) => {
               data-testid="quick-btn-nested-table"
               onClick={() => {
                 if (!useDocStore.getState().isHwpx) {
-                  alert("중첩 표는 HWPX 형식에서 지원됩니다. [새 문서 .hwpx]나 HWPX 파일에서 사용해주세요.");
+                  useDocStore.getState().setStatusNotice({
+                    type: "info",
+                    message: "중첩 표는 HWPX 형식에서 지원됩니다. [새 문서 .hwpx]나 HWPX 파일에서 사용해주세요.",
+                  });
                   return;
                 }
                 setShowNestedModal(true);
@@ -310,7 +319,10 @@ export const InlineQuickToolbar: React.FC<Props> = ({ position, onClose }) => {
                   setSelection(null);
                   onClose?.();
                 } catch (err: any) {
-                  alert(`중첩 표 생성 실패: ${err?.message || err}`);
+                  useDocStore.getState().setStatusNotice({
+                    type: "error",
+                    message: `중첩 표 생성 실패: ${err?.message || err}`,
+                  });
                 } finally {
                   setLoading(false);
                 }

@@ -109,13 +109,15 @@ describe("src/memory/injection", () => {
     it("includes memoryContext in user messages in legacy loop mode", async () => {
       let capturedFirstMessageContent = "";
       vi.spyOn(legacyBridgeModule, "callLegacyTurn").mockImplementation(async (params) => {
-        capturedFirstMessageContent = params.messages[0].content;
+        capturedFirstMessageContent = params.messages[0].content ?? "";
         return {
           message: {
             role: "assistant",
             content: "완료되었습니다.",
           },
+          content: "완료되었습니다.",
           toolCalls: [],
+          reasoningTokens: 0,
         };
       });
 

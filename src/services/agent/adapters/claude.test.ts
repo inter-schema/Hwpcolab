@@ -70,7 +70,7 @@ describe("ClaudeAdapter", () => {
     });
 
     expect(mockInvoke).toHaveBeenCalledTimes(1);
-    const invokeArgs = mockInvoke.mock.calls[0][1];
+    const invokeArgs = mockInvoke.mock.calls[0][1]!;
     expect(invokeArgs.req.url).toBe("https://api.anthropic.com/v1/messages");
     expect(invokeArgs.req.headers["x-api-key"]).toBe("sk-ant-test");
     expect(invokeArgs.req.headers["anthropic-version"]).toBe("2023-06-01");
@@ -133,7 +133,7 @@ describe("ClaudeAdapter", () => {
       toolChoice: "none",
     });
 
-    const invokeArgs = mockInvoke.mock.calls[0][1];
+    const invokeArgs = mockInvoke.mock.calls[0][1]!;
     expect(invokeArgs.req.body_json.tools).toBeUndefined();
     expect(invokeArgs.req.body_json.tool_choice).toBeUndefined();
   });
@@ -160,7 +160,7 @@ describe("ClaudeAdapter", () => {
       toolChoice: "auto",
     });
 
-    const invokeArgs = mockInvoke.mock.calls[0][1];
+    const invokeArgs = mockInvoke.mock.calls[0][1]!;
     expect(invokeArgs.req.body_json.tools).toBeDefined();
     expect(invokeArgs.req.body_json.tool_choice).toEqual({ type: "auto" });
   });

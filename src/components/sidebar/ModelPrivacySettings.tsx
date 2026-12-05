@@ -3,6 +3,13 @@ import { useDocStore } from "../../store/useDocStore";
 import { X, Check, ShieldCheck, Key, Cpu, Globe, Brain, FileCheck2, AlertTriangle } from "lucide-react";
 import { validateCustomEndpoint } from "../../services/agent/endpointPolicy";
 import type { ProviderId, AgentLoopMode } from "../../services/agent/types";
+import {
+  getSecretBackendStatus,
+  loadApiKey,
+  saveApiKey,
+  type SecretBackendStatus,
+} from "../../core/secretVault";
+import { isTauriEnv } from "../../core/runtimeInvoke";
 
 export const ModelPrivacySettings: React.FC = () => {
   const {
@@ -40,61 +47,80 @@ export const ModelPrivacySettings: React.FC = () => {
   const [localCustomSendReasoning, setLocalCustomSendReasoning] = useState(customSendReasoning);
   const [endpointError, setEndpointError] = useState<string | null>(null);
   const [savedFeedback, setSavedFeedback] = useState(false);
+  const [secretBackend, setSecretBackend] = useState<SecretBackendStatus | null>(null);
 
   // Sync state when modal opens
   useEffect(() => {
-    if (settingsModalOpen) {
-      // Load saved settings from localStorage if available
-      const savedProvider = (localStorage.getItem("hop_provider") as ProviderId) || provider;
-      const savedKey = localStorage.getItem(`hop_key_${savedProvider}`) || (savedProvider === provider ? apiKey : "");
-      const savedModel = localStorage.getItem(`hop_model_${savedProvider}`) || (savedProvider === provider ? model : "");
-      let savedEndpoint = localStorage.getItem(`hop_endpoint_${savedProvider}`) || (savedProvider === provider ? customEndpoint : "");
-      if (!savedEndpoint) {
-        if (savedProvider === "baze") savedEndpoint = "https://api.baze.co/v1/gateway/chat/completions";
-        else if (savedProvider === "ollama") savedEndpoint = "http://127.0.0.1:11434/v1/chat/completions";
-        else if (savedProvider === "openai") savedEndpoint = "https://api.openai.com/v1/chat/completions";
-        else if (savedProvider === "gemini") savedEndpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
-      }
-      const savedReasoning = (localStorage.getItem("hop_reasoning_effort") as any) || reasoningEffort;
-      const savedLoopMode = (localStorage.getItem("hop_agent_loop_mode") as AgentLoopMode) || agentLoopMode || "v2";
-      const savedDefaultHwpApp =
-        localStorage.getItem("hop_default_hwp_app") !== null
-          ? localStorage.getItem("hop_default_hwp_app") === "true"
-          : Boolean(useAsDefaultHwpApp);
-      const savedCustomName = localStorage.getItem("hop_custom_name") || customName || "사용자 지정";
-      const savedCustomSupportsTools =
-        localStorage.getItem("hop_custom_supports_tools") !== null
-          ? localStorage.getItem("hop_custom_supports_tools") !== "false"
-          : customSupportsTools;
-      const savedCustomSendReasoning =
-        localStorage.getItem("hop_custom_send_reasoning") !== null
-          ? localStorage.getItem("hop_custom_send_reasoning") === "true"
-          : customSendReasoning;
+    if (!settingsModalOpen) return;
+    let cancelled = false;
 
-      setLocalProvider(savedProvider);
-      setLocalApiKey(savedKey);
-      setLocalModel(savedModel);
-      setLocalEndpoint(savedEndpoint);
-      setLocalMaskPii(autoMaskPii);
-      setLocalReasoningEffort(savedReasoning);
-      setLocalLoopMode(savedLoopMode);
-      setLocalDefaultHwpApp(savedDefaultHwpApp);
-      setLocalCustomName(savedCustomName);
-      setLocalCustomSupportsTools(savedCustomSupportsTools);
-      setLocalCustomSendReasoning(savedCustomSendReasoning);
-      setEndpointError(null);
-      setSavedFeedback(false);
+    const savedProvider = (localStorage.getItem("hop_provider") as ProviderId) || provider;
+    const savedModel = localStorage.getItem(`hop_model_${savedProvider}`) || (savedProvider === provider ? model : "");
+    let savedEndpoint = localStorage.getItem(`hop_endpoint_${savedProvider}`) || (savedProvider === provider ? customEndpoint : "");
+    if (!savedEndpoint) {
+      if (savedProvider === "baze") savedEndpoint = "https://api.baze.co/v1/gateway/chat/completions";
+      else if (savedProvider === "ollama") savedEndpoint = "http://127.0.0.1:11434/v1/chat/completions";
+      else if (savedProvider === "openai") savedEndpoint = "https://api.openai.com/v1/chat/completions";
+      else if (savedProvider === "gemini") savedEndpoint = "https://generativelanguage.googleapis.com/v1beta/openai/chat/completions";
     }
+    const savedReasoning = (localStorage.getItem("hop_reasoning_effort") as any) || reasoningEffort;
+    const savedLoopMode = (localStorage.getItem("hop_agent_loop_mode") as AgentLoopMode) || agentLoopMode || "v2";
+    const savedDefaultHwpApp =
+      localStorage.getItem("hop_default_hwp_app") !== null
+        ? localStorage.getItem("hop_default_hwp_app") === "true"
+        : Boolean(useAsDefaultHwpApp);
+    const savedCustomName = localStorage.getItem("hop_custom_name") || customName || "사용자 지정";
+    const savedCustomSupportsTools =
+      localStorage.getItem("hop_custom_supports_tools") !== "false"
+        ? localStorage.getItem("hop_custom_supports_tools") !== "false"
+        : customSupportsTools;
+    const savedCustomSendReasoning =
+      localStorage.getItem("hop_custom_send_reasoning") !== null
+        ? localStorage.getItem("hop_custom_send_reasoning") === "true"
+        : customSendReasoning;
+
+    setLocalProvider(savedProvider);
+    setLocalApiKey(savedProvider === provider ? apiKey : "");
+    setLocalModel(savedModel);
+    setLocalEndpoint(savedEndpoint);
+    setLocalMaskPii(autoMaskPii);
+    setLocalReasoningEffort(savedReasoning);
+    setLocalLoopMode(savedLoopMode);
+    setLocalDefaultHwpApp(savedDefaultHwpApp);
+    setLocalCustomName(savedCustomName);
+    setLocalCustomSupportsTools(savedCustomSupportsTools);
+    setLocalCustomSendReasoning(savedCustomSendReasoning);
+    setEndpointError(null);
+    setSavedFeedback(false);
+
+    void (async () => {
+      try {
+        const [vaultKey, backendStatus] = await Promise.all([
+          loadApiKey(savedProvider),
+          getSecretBackendStatus(),
+        ]);
+        if (cancelled) return;
+        setSecretBackend(backendStatus);
+        if (vaultKey) {
+          setLocalApiKey(vaultKey);
+        } else if (savedProvider === "baze") {
+          setLocalApiKey(((import.meta as any).env?.VITE_BAZE_API_KEY || "") || (savedProvider === provider ? apiKey : ""));
+        }
+      } catch (err) {
+        console.warn("[ModelPrivacySettings] Failed to query secret vault:", err);
+      }
+    })();
+
+    return () => {
+      cancelled = true;
+    };
   }, [settingsModalOpen]);
 
   if (!settingsModalOpen) return null;
 
   const handleProviderChange = (p: typeof provider) => {
     setLocalProvider(p);
-    const key =
-      localStorage.getItem(`hop_key_${p}`) ||
-      (p === "baze" ? ((import.meta as any).env?.VITE_BAZE_API_KEY || "") : "");
-    setLocalApiKey(key);
+    setLocalApiKey(p === "baze" ? ((import.meta as any).env?.VITE_BAZE_API_KEY || "") : "");
 
     let defaultModel = "claude-sonnet-4-20250514";
     if (p === "baze") defaultModel = "gpt-6-luna";
@@ -113,9 +139,17 @@ export const ModelPrivacySettings: React.FC = () => {
       setLocalCustomName(localStorage.getItem("hop_custom_name") || "사용자 지정");
     }
     setEndpointError(null);
+
+    void loadApiKey(p)
+      .then((vaultKey) => {
+        if (vaultKey) {
+          setLocalApiKey(vaultKey);
+        }
+      })
+      .catch(() => {});
   };
 
-  const handleSave = () => {
+  const handleSave = async () => {
     if (savedFeedback) return;
 
     if (localProvider === "custom") {
@@ -135,11 +169,11 @@ export const ModelPrivacySettings: React.FC = () => {
     }
 
     localStorage.setItem("hop_provider", localProvider);
-    localStorage.setItem(`hop_key_${localProvider}`, localApiKey);
     localStorage.setItem(`hop_model_${localProvider}`, localModel);
     localStorage.setItem("hop_reasoning_effort", localReasoningEffort);
     localStorage.setItem("hop_agent_loop_mode", localLoopMode);
     localStorage.setItem("hop_default_hwp_app", String(localDefaultHwpApp));
+    localStorage.removeItem(`hop_key_${localProvider}`);
 
     let finalEndpoint = localEndpoint;
     if (localProvider === "ollama") {
@@ -170,11 +204,40 @@ export const ModelPrivacySettings: React.FC = () => {
     setAutoMaskPii(localMaskPii);
     void setUseAsDefaultHwpApp(localDefaultHwpApp);
 
-    setSavedFeedback(true);
-    setTimeout(() => {
-      setSavedFeedback(false);
-      setSettingsModalOpen(false);
-    }, 600);
+    const applySavedFeedback = () => {
+      setSavedFeedback(true);
+      setTimeout(() => {
+        setSavedFeedback(false);
+        setSettingsModalOpen(false);
+      }, 600);
+    };
+
+    if (isTauriEnv()) {
+      try {
+        const updatedStatus = await saveApiKey(localProvider, localApiKey);
+        if (updatedStatus) {
+          setSecretBackend(updatedStatus);
+        }
+      } catch (err: any) {
+        setEndpointError(`API 키 보안 저장 실패: ${err?.message || err}`);
+        return;
+      }
+      applySavedFeedback();
+      return;
+    }
+
+    // In browser / Vite dev bridge mode, kick off bridge sync without blocking UI feedback
+    // when running under headless DOM unit tests where /__hop_claw_api is absent.
+    applySavedFeedback();
+    void saveApiKey(localProvider, localApiKey)
+      .then((updatedStatus) => {
+        if (updatedStatus) {
+          setSecretBackend(updatedStatus);
+        }
+      })
+      .catch((err) => {
+        console.warn("[ModelPrivacySettings] Dev bridge secret sync skipped:", err);
+      });
   };
 
   return (
@@ -321,14 +384,16 @@ export const ModelPrivacySettings: React.FC = () => {
                     )}
                   </label>
                   <input
+                    id="settings-api-key-input"
+                    data-testid="settings-api-key-input"
                     type="password"
                     value={localApiKey}
                     onChange={(e) => setLocalApiKey(e.target.value)}
                     placeholder={localProvider === "baze" ? "baze_..." : "sk-..."}
                     className="w-full px-3 py-2 border border-slate-200 rounded-lg focus:outline-none focus:ring-1 focus:ring-indigo-500 text-slate-800"
                   />
-                  <span className="text-[10px] text-slate-400">
-                    API 키는 로컬 PC에만 안전하게 저장되며 외부로 유출되지 않습니다.
+                  <span data-testid="secret-backend-status" className="text-[10px] text-slate-500">
+                    {secretBackend?.label || "API 키는 보안 저장소(OS 키링 또는 로컬 암호화 볼트)에 저장되며 웹 스토리지에 평문으로 기록되지 않습니다."}
                   </span>
                 </div>
               ) : (

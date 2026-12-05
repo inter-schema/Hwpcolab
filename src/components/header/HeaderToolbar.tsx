@@ -5,6 +5,7 @@ import {
   FolderOpen,
   Save,
   Undo2,
+  Redo2,
   Settings,
   Sidebar,
   ChevronLeft,
@@ -23,7 +24,10 @@ export const HeaderToolbar: React.FC = () => {
     isDirty,
     isLoadingDocument,
     loadingMessage,
+    canUndo,
+    canRedo,
     undoHistoryBytes,
+    redoHistoryBytes,
     sidebarOpen,
     sidebarDock,
     openDocument,
@@ -31,15 +35,19 @@ export const HeaderToolbar: React.FC = () => {
     createBlankDocument,
     saveToOriginalFile,
     undoLastChange,
+    redoLastChange,
     toggleSidebar,
     toggleSidebarDock,
     setSettingsModalOpen,
     setLicenseModalOpen,
     openMemoryModal,
     activeMemoryIds,
+    setStatusNotice,
   } = useDocStore();
 
   const [sampleMenuOpen, setSampleMenuOpen] = useState(false);
+  const undoAvailable = canUndo || undoHistoryBytes.length > 0;
+  const redoAvailable = canRedo || redoHistoryBytes.length > 0;
 
   const handleOpen = async () => {
     try {
@@ -56,7 +64,7 @@ export const HeaderToolbar: React.FC = () => {
         fileInput?.click();
       }
     } catch (e: any) {
-      alert(`파일 열기 오류: ${e?.message || e}`);
+      setStatusNotice({ type: "error", message: `파일 열기 오류: ${e?.message || e}` });
     }
   };
 
@@ -64,14 +72,18 @@ export const HeaderToolbar: React.FC = () => {
     try {
       await saveToOriginalFile();
     } catch (e: any) {
-      alert(`저장 실패: ${e?.message || e}`);
+      const msg = String(e?.message || e || "");
+      if (msg.includes("E_SAVE_CANCELLED") || msg.includes("저장이 취소되었습니다")) {
+        return;
+      }
+      setStatusNotice({ type: "error", message: `저장 실패: ${msg}` });
     }
   };
 
   return (
     <header
       id="top-studio-header"
-      className="h-11 bg-white border-b border-slate-200 px-3 flex items-center justify-between z-30 select-none shrink-0"
+      className="min-h-11 py-1 bg-white border-b border-slate-200 px-2.5 flex items-center justify-between gap-2 z-30 select-none shrink-0 flex-wrap"
     >
       {/* Hidden browser file input for non-Tauri open */}
       <input
@@ -88,7 +100,7 @@ export const HeaderToolbar: React.FC = () => {
             await openDocumentBytes(bytes, f.name);
           } catch (err: any) {
             console.error("[HeaderToolbar] 파일 열기 실패:", err);
-            alert(`파일 열기에 실패했습니다:\n${err?.message || err}`);
+            setStatusNotice({ type: "error", message: `파일 열기에 실패했습니다: ${err?.message || err}` });
           } finally {
             input.value = "";
           }
@@ -96,23 +108,23 @@ export const HeaderToolbar: React.FC = () => {
       />
 
       {/* Left: < HWP 편집 [문서명] ... 🕒 히스토리 + 파일 조작 */}
-      <div className="flex items-center gap-2 min-w-0">
+      <div className="flex items-center gap-1.5 min-w-0">
         <button
           onClick={toggleSidebar}
-          className="p-1 text-slate-600 hover:bg-slate-100 rounded transition-colors"
+          className="p-1 text-slate-600 hover:bg-slate-100 rounded transition-colors shrink-0"
           title="AI 협업 패널 열기/접기"
         >
           <ChevronLeft className="w-4 h-4" />
         </button>
 
-        <span className="font-extrabold text-slate-900 text-sm tracking-tight whitespace-nowrap">
+        <span className="font-extrabold text-slate-900 text-sm tracking-tight whitespace-nowrap shrink-0">
           HWP 편집
         </span>
 
         <span
           id="header-doc-filename"
           data-testid="header-doc-name"
-          className="text-xs text-slate-600 font-medium max-w-[260px] truncate"
+          className="text-xs text-slate-600 font-medium max-w-[120px] xl:max-w-[240px] truncate"
           title={fileName}
         >
           {fileName.replace(/\.(hwp|hwpx)$/i, "")}
@@ -218,7 +230,7 @@ export const HeaderToolbar: React.FC = () => {
 
         <div className="h-4 w-px bg-slate-200 mx-1.5" />
 
-        {/* File Open / Save / Undo quick buttons */}
+        {/* File Open / Save / Undo / Redo quick buttons */}
         <button
           id="header-open-btn"
           onClick={handleOpen}
@@ -246,9 +258,9 @@ export const HeaderToolbar: React.FC = () => {
         <button
           id="header-undo-btn"
           onClick={undoLastChange}
-          disabled={undoHistoryBytes.length === 0}
+          disabled={!undoAvailable}
           className={`p-1 rounded transition-colors ${
-            undoHistoryBytes.length > 0
+            undoAvailable
               ? "text-slate-700 hover:bg-slate-100"
               : "text-slate-300 cursor-not-allowed"
           }`}
@@ -256,15 +268,29 @@ export const HeaderToolbar: React.FC = () => {
         >
           <Undo2 className="w-3.5 h-3.5" />
         </button>
+
+        <button
+          id="header-redo-btn"
+          onClick={redoLastChange}
+          disabled={!redoAvailable}
+          className={`p-1 rounded transition-colors ${
+            redoAvailable
+              ? "text-slate-700 hover:bg-slate-100"
+              : "text-slate-300 cursor-not-allowed"
+          }`}
+          title="되돌린 변경 다시 실행 (Ctrl+Shift+Z)"
+        >
+          <Redo2 className="w-3.5 h-3.5" />
+        </button>
       </div>
 
       {/* Right: Dock Switch + Icons + Profile */}
-      <div className="flex items-center gap-2">
+      <div className="flex items-center gap-1.5 shrink-0">
 
         <button
           id="header-dock-toggle-btn"
           onClick={toggleSidebarDock}
-          className="flex items-center gap-1 text-[11px] px-2 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50"
+          className="flex items-center gap-1 text-[11px] px-2 py-1 rounded border border-slate-200 text-slate-600 hover:bg-slate-50 whitespace-nowrap"
           title="AI 채팅 패널 위치 전환 (좌측 / 우측)"
         >
           <ArrowLeftRight className="w-3 h-3" />

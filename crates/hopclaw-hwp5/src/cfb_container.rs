@@ -219,6 +219,11 @@ impl Hwp5Container {
         indexed.into_iter().map(|(_, p)| p).collect()
     }
 
+    /// Return the number of `BodyText/SectionN` streams in this HWP 5.0 container.
+    pub fn section_count(&self) -> usize {
+        self.section_paths().len()
+    }
+
     /// Read and inflate `DocInfo` bytes.
     pub fn read_docinfo(&mut self) -> Result<Vec<u8>> {
         self.read_record_stream("/DocInfo")

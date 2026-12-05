@@ -333,8 +333,7 @@ pub fn set_cell_text(
         // Keep any PARA_RANGE_TAG highlight spans in bounds when text shrinks.
         let mut drop_range_tags = Vec::new();
         let mut kept_rt_count = 0u16;
-        for rt_i in (ph_idx + 1)..p_end {
-            let rec = &mut sec.records[rt_i];
+        for (rt_i, rec) in sec.records.iter_mut().enumerate().take(p_end).skip(ph_idx + 1) {
             if rec.tag != tag::PARA_RANGE_TAG || rec.level != cell_level + 1 || rec.body.len() < 8 {
                 continue;
             }
@@ -1568,9 +1567,14 @@ pub fn set_cell_align(
         }
         if let Some(new_ps) = ps_id {
             let cell_lvl = sec.records[cell.list_header_rec_idx].level;
-            for k in (cell.list_header_rec_idx + 1)..cell.end_rec_idx {
-                if sec.records[k].tag == tag::PARA_HEADER && sec.records[k].level == cell_lvl {
-                    ParaHeaderMut::wrap(&mut sec.records[k].body)?.set_para_shape_id(new_ps);
+            for rec in sec
+                .records
+                .iter_mut()
+                .take(cell.end_rec_idx)
+                .skip(cell.list_header_rec_idx + 1)
+            {
+                if rec.tag == tag::PARA_HEADER && rec.level == cell_lvl {
+                    ParaHeaderMut::wrap(&mut rec.body)?.set_para_shape_id(new_ps);
                 }
             }
         }

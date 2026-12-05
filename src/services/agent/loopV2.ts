@@ -474,15 +474,40 @@ export async function runAgentLoopV2(ctx: LoopV2Context): Promise<LoopV2Result> 
             false
           );
 
-          const clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>(
-            "execute_claw_ops",
-            {
-              isHwpx,
-              payloadJson: payload.stdinJson,
+          let clawRes: { ok: boolean; stdout_json?: any; stderr?: string } | null = null;
+          try {
+            const unifiedRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>(
+              "apply_unified_ops",
+              {
+                req: {
+                  sessionId: null,
+                  stagingPath: verifyPath,
+                  isHwpx,
+                  ops: unmaskedOps,
+                  tablesMeta: ctx.options.tablesMeta,
+                  isNewDocument: false,
+                  fallbackPayloadJson: payload.stdinJson,
+                },
+              }
+            );
+            if (unifiedRes && typeof unifiedRes.ok === "boolean") {
+              clawRes = unifiedRes;
             }
-          );
+          } catch {
+            // Fallback to execute_claw_ops
+          }
 
-          if (clawRes.ok) {
+          if (!clawRes) {
+            clawRes = await runtimeInvoke<{ ok: boolean; stdout_json: any; stderr: string }>(
+              "execute_claw_ops",
+              {
+                isHwpx,
+                payloadJson: payload.stdinJson,
+              }
+            );
+          }
+
+          if (clawRes && clawRes.ok) {
             const patchedBytesArr = await runtimeInvoke<number[]>("read_file_bytes", {
               filePath: verifyPath,
             });

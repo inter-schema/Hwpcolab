@@ -7,23 +7,30 @@ import { LicenseModal } from "./components/header/LicenseModal";
 import { WritingMemoryModal } from "./components/memory/WritingMemoryModal";
 import { useDocStore } from "./store/useDocStore";
 import { isTauriEnv, runtimeInvoke } from "./core/runtimeInvoke";
+import { loadApiKey, migrateAndScrubLegacyLocalStorageSecrets } from "./core/secretVault";
 
 export const App: React.FC = () => {
   const {
     openDocument,
     saveToOriginalFile,
     undoLastChange,
+    redoLastChange,
     acceptAllDiffs,
     toggleSidebar,
     pendingDiffs,
     isDirty,
+    canUndo,
+    canRedo,
     undoHistoryBytes,
+    redoHistoryBytes,
     setProviderSettings,
     sidebarOpen,
     sidebarDock,
     sidebarWidth,
     setSidebarWidth,
     refreshMemoriesIndex,
+    statusNotice,
+    setStatusNotice,
   } = useDocStore();
 
   const [isResizing, setIsResizing] = useState(false);
@@ -45,11 +52,10 @@ export const App: React.FC = () => {
     };
   }, [refreshMemoriesIndex]);
 
-  // Check startup file argument & restore saved LLM settings
+  // Check startup file argument & restore saved LLM settings (secrets only in Rust vault)
   useEffect(() => {
-    const savedProvider = localStorage.getItem("hop_provider") as any;
-    if (savedProvider) {
-      const savedKey = localStorage.getItem(`hop_key_${savedProvider}`) || "";
+    const savedProvider = (localStorage.getItem("hop_provider") as any) || useDocStore.getState().provider;
+    if (localStorage.getItem("hop_provider")) {
       const savedModel = localStorage.getItem(`hop_model_${savedProvider}`) || "";
       const savedEndpoint =
         savedProvider === "baze"
@@ -68,7 +74,6 @@ export const App: React.FC = () => {
 
       setProviderSettings({
         provider: savedProvider,
-        ...(savedKey ? { apiKey: savedKey } : {}),
         ...(savedModel ? { model: savedModel } : {}),
         customEndpoint: savedEndpoint,
         customName: savedCustomName,
@@ -77,6 +82,18 @@ export const App: React.FC = () => {
         agentLoopMode: savedLoopMode,
       });
     }
+
+    void (async () => {
+      await migrateAndScrubLegacyLocalStorageSecrets();
+      try {
+        const vaultKey = await loadApiKey(savedProvider);
+        if (vaultKey) {
+          setProviderSettings({ apiKey: vaultKey });
+        }
+      } catch (err) {
+        console.warn("[App] Failed to load API key from secret vault:", err);
+      }
+    })();
 
     runtimeInvoke<string | null>("get_startup_file")
       .then(async (filePath) => {
@@ -97,6 +114,53 @@ export const App: React.FC = () => {
       })
       .catch(() => {});
   }, [openDocument, setProviderSettings]);
+
+  // Native Tauri OS drag-and-drop file handler
+  useEffect(() => {
+    if (!isTauriEnv()) return;
+    let disposed = false;
+    let unlistenDrop: (() => void) | null = null;
+
+    void (async () => {
+      try {
+        const { listen } = await import("@tauri-apps/api/event");
+        unlistenDrop = await listen<string>("hop-file-dropped", async (event) => {
+          if (disposed) return;
+          const droppedPath = typeof event.payload === "string" ? event.payload.trim() : "";
+          if (!droppedPath) return;
+          try {
+            await openDocument(droppedPath);
+            setStatusNotice({
+              type: "success",
+              message: `드롭된 문서 열기 완료: ${droppedPath.split(/[\\/]/).pop() || droppedPath}`,
+            });
+          } catch (err: any) {
+            setStatusNotice({
+              type: "error",
+              message: `드롭 파일 열기 실패: ${err?.message || err}`,
+            });
+          }
+        });
+      } catch (err) {
+        console.warn("[App] Failed to register Tauri file-drop listener:", err);
+      }
+    })();
+
+    return () => {
+      disposed = true;
+      unlistenDrop?.();
+    };
+  }, [openDocument, setStatusNotice]);
+
+  // Auto-dismiss transient non-error status notices
+  useEffect(() => {
+    if (!statusNotice) return;
+    const timeoutMs = statusNotice.type === "error" ? 6000 : 3500;
+    const timer = window.setTimeout(() => {
+      setStatusNotice(null);
+    }, timeoutMs);
+    return () => window.clearTimeout(timer);
+  }, [statusNotice, setStatusNotice]);
 
   // Global Keyboard Shortcuts (Section 7.7)
   useEffect(() => {
@@ -124,7 +188,7 @@ export const App: React.FC = () => {
       }
 
       // Ctrl+S: Save document
-      if (e.ctrlKey && e.key.toLowerCase() === "s" && !e.shiftKey) {
+      if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "s" && !e.shiftKey) {
         e.preventDefault();
         if (isDirty) {
           try {
@@ -135,10 +199,35 @@ export const App: React.FC = () => {
         }
       }
 
+      // Ctrl+Z / Ctrl+Shift+Z (or Ctrl+Y): Session Undo / Redo
+      const activeTag = document.activeElement?.tagName.toLowerCase();
+      if (activeTag !== "textarea" && activeTag !== "input") {
+        if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && !e.shiftKey && !e.altKey) {
+          if (canUndo || undoHistoryBytes.length > 0) {
+            e.preventDefault();
+            try {
+              await undoLastChange();
+            } catch (err) {
+              console.error("Undo shortcut error:", err);
+            }
+          }
+        } else if (
+          ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z" && e.shiftKey && !e.altKey) ||
+          ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "y" && !e.shiftKey && !e.altKey)
+        ) {
+          if (canRedo || redoHistoryBytes.length > 0) {
+            e.preventDefault();
+            try {
+              await redoLastChange();
+            } catch (err) {
+              console.error("Redo shortcut error:", err);
+            }
+          }
+        }
+      }
+
       // Ctrl+B: Toggle AI Sidebar
       if (e.ctrlKey && e.key.toLowerCase() === "b") {
-        // Only intercept if not inside HOP canvas text editing
-        const activeTag = document.activeElement?.tagName.toLowerCase();
         if (activeTag !== "textarea" && activeTag !== "input") {
           e.preventDefault();
           toggleSidebar();
@@ -177,11 +266,15 @@ export const App: React.FC = () => {
     openDocument,
     saveToOriginalFile,
     undoLastChange,
+    redoLastChange,
     acceptAllDiffs,
     toggleSidebar,
     pendingDiffsCount,
     isDirty,
+    canUndo,
+    canRedo,
     undoHistoryBytes,
+    redoHistoryBytes,
   ]);
 
   // Sidebar drag resizer effect
@@ -296,6 +389,32 @@ export const App: React.FC = () => {
 
       {/* 5. Writing Memory Modal */}
       <WritingMemoryModal />
+
+      {/* 6. Non-blocking Status Notice Toast */}
+      {statusNotice && (
+        <div
+          id="app-status-notice"
+          data-testid="app-status-notice"
+          role="status"
+          className={`fixed bottom-9 left-1/2 -translate-x-1/2 z-50 flex items-center gap-2 rounded-xl border px-3.5 py-2 text-xs font-medium shadow-lg backdrop-blur transition-all ${
+            statusNotice.type === "error"
+              ? "border-rose-300 bg-rose-50/95 text-rose-800"
+              : statusNotice.type === "success"
+              ? "border-emerald-300 bg-emerald-50/95 text-emerald-800"
+              : "border-slate-200 bg-white/95 text-slate-800"
+          }`}
+        >
+          <span>{statusNotice.message}</span>
+          <button
+            type="button"
+            onClick={() => setStatusNotice(null)}
+            className="ml-1 text-slate-400 hover:text-slate-700 font-bold"
+            aria-label="알림 닫기"
+          >
+            ✕
+          </button>
+        </div>
+      )}
     </div>
   );
 };

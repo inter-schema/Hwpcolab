@@ -14,7 +14,7 @@ pub fn is_hwp5_cfb_bytes(bytes: &[u8]) -> bool {
     bytes.len() >= 8 && bytes[..8] == CFB_MAGIC
 }
 
-/// Inspect raw document bytes (HWPX natively; HWP 5.0 via `native-rhwp` when enabled).
+/// Inspect raw document bytes (HWPX and HWP 5.0 natively in pure Rust).
 pub fn inspect_document_bytes(
     bytes: &[u8],
     with_cell_text: bool,
@@ -30,15 +30,27 @@ pub fn inspect_document_bytes(
     ))
 }
 
+/// Extract structured Markdown from raw document bytes (HWPX or HWP 5.0) in pure Rust.
+pub fn extract_document_markdown_bytes(bytes: &[u8]) -> Result<String, DocError> {
+    if is_hwpx_bytes(bytes) {
+        return crate::hwpx_walker::extract_hwpx_markdown(bytes);
+    }
+    if is_hwp5_cfb_bytes(bytes) {
+        return hopclaw_hwp5::extract_hwp5_markdown(bytes)
+            .map_err(|e| DocError::InvalidDocument(format!("HWP5 markdown error: {e}")));
+    }
+    Err(DocError::InvalidDocument(
+        "unrecognized document magic bytes (expected PK/HWPX or CFB/HWP5)".to_string(),
+    ))
+}
+
 #[cfg(feature = "native-rhwp")]
 fn inspect_hwp5_bytes(
-    _bytes: &[u8],
-    _with_cell_text: bool,
+    bytes: &[u8],
+    with_cell_text: bool,
 ) -> Result<InspectDocumentResult, DocError> {
-    // Placeholder for linking `rhwp` crate once vendored/cached.
-    Err(DocError::UnsupportedFeature(
-        "native-rhwp adapter requires the external `rhwp` crate".to_string(),
-    ))
+    hopclaw_hwp5::inspect_hwp5(bytes, with_cell_text)
+        .or_else(|_| inspect_hwp5_cfb_summary(bytes))
 }
 
 #[cfg(not(feature = "native-rhwp"))]
@@ -46,13 +58,15 @@ fn inspect_hwp5_bytes(
     bytes: &[u8],
     with_cell_text: bool,
 ) -> Result<InspectDocumentResult, DocError> {
-    if with_cell_text {
-        return Err(DocError::UnsupportedFeature(
-            "HWP 5.0 --with-cell-text requires feature `native-rhwp` (rhwp crate unavailable offline)"
-                .to_string(),
-        ));
-    }
-    inspect_hwp5_cfb_summary(bytes)
+    hopclaw_hwp5::inspect_hwp5(bytes, with_cell_text).or_else(|err| {
+        if with_cell_text {
+            Err(DocError::InvalidDocument(format!(
+                "HWP 5.0 inspect error: {err}"
+            )))
+        } else {
+            inspect_hwp5_cfb_summary(bytes)
+        }
+    })
 }
 
 fn open_hwp5_cfb(bytes: &[u8]) -> Result<cfb::CompoundFile<std::io::Cursor<Vec<u8>>>, DocError> {
