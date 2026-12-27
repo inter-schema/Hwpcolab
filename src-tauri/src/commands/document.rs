@@ -112,10 +112,12 @@ pub async fn undo_document_session(
         .sessions
         .read_staging_bytes_sync(&session_id)
         .map_err(|e| format!("{}: {}", e.code, e.message))?;
-    let (_, _, can_undo, can_redo) = state
-        .sessions
-        .session_metrics(&session_id)
-        .unwrap_or((1, bytes.len() as u64, false, false));
+    let (_, _, can_undo, can_redo) = state.sessions.session_metrics(&session_id).unwrap_or((
+        1,
+        bytes.len() as u64,
+        false,
+        false,
+    ));
     Ok(SessionRevisionPayload {
         session_id,
         revision: info.revision,
@@ -139,10 +141,12 @@ pub async fn redo_document_session(
         .sessions
         .read_staging_bytes_sync(&session_id)
         .map_err(|e| format!("{}: {}", e.code, e.message))?;
-    let (_, _, can_undo, can_redo) = state
-        .sessions
-        .session_metrics(&session_id)
-        .unwrap_or((1, bytes.len() as u64, false, false));
+    let (_, _, can_undo, can_redo) = state.sessions.session_metrics(&session_id).unwrap_or((
+        1,
+        bytes.len() as u64,
+        false,
+        false,
+    ));
     Ok(SessionRevisionPayload {
         session_id,
         revision: info.revision,
@@ -177,8 +181,7 @@ fn decode_percent_utf8(input: &str) -> Result<String, String> {
         out.push(bytes[i]);
         i += 1;
     }
-    String::from_utf8(out)
-        .map_err(|e| format!("x-file-path 헤더의 UTF-8 디코딩 오류: {e}"))
+    String::from_utf8(out).map_err(|e| format!("x-file-path 헤더의 UTF-8 디코딩 오류: {e}"))
 }
 
 /// Decode either raw-byte IPC (`InvokeBody::Raw` + `x-file-path` header) or legacy JSON `{ filePath, bytes }`.
@@ -214,7 +217,9 @@ pub(crate) fn parse_write_file_bytes_request(
                 let b = item
                     .as_u64()
                     .and_then(|n| u8::try_from(n).ok())
-                    .ok_or_else(|| "bytes 배열에 유효하지 않은 바이트 값이 포함되어 있습니다.".to_string())?;
+                    .ok_or_else(|| {
+                        "bytes 배열에 유효하지 않은 바이트 값이 포함되어 있습니다.".to_string()
+                    })?;
                 out.push(b);
             }
             Ok((file_path, out))
@@ -319,8 +324,8 @@ pub async fn commit_staging_to_original(
     original_path: String,
 ) -> Result<String, String> {
     let target = if original_path.trim().is_empty() {
-        let mut dialog = rfd::AsyncFileDialog::new()
-            .add_filter("HWP/HWPX Document", &["hwp", "hwpx"]);
+        let mut dialog =
+            rfd::AsyncFileDialog::new().add_filter("HWP/HWPX Document", &["hwp", "hwpx"]);
         if let Some(window) = app.get_webview_window("main") {
             dialog = dialog.set_parent(&window);
         }

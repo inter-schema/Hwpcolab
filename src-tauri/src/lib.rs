@@ -25,15 +25,13 @@ pub fn run() {
             Ok(())
         })
         .on_window_event(|window, event| {
-            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event
-            {
+            if let tauri::WindowEvent::DragDrop(tauri::DragDropEvent::Drop { paths, .. }) = event {
                 if let Some(doc_path) = paths.iter().find(|p| {
                     p.is_file()
                         && p.extension()
                             .and_then(|e| e.to_str())
                             .map(|ext| {
-                                ext.eq_ignore_ascii_case("hwp")
-                                    || ext.eq_ignore_ascii_case("hwpx")
+                                ext.eq_ignore_ascii_case("hwp") || ext.eq_ignore_ascii_case("hwpx")
                             })
                             .unwrap_or(false)
                 }) {
