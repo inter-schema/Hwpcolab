@@ -74,7 +74,7 @@ describe("OpenAiCompatAdapter", () => {
     });
 
     expect(mockInvoke).toHaveBeenCalledTimes(1);
-    const invokeArgs = mockInvoke.mock.calls[0][1];
+    const invokeArgs = mockInvoke.mock.calls[0][1]!;
     expect(invokeArgs.req.url).toBe("https://api.openai.com/v1/chat/completions");
     expect(invokeArgs.req.headers["Authorization"]).toBe("Bearer test-key");
     expect(invokeArgs.req.body_json.tool_choice).toEqual({
@@ -131,7 +131,7 @@ describe("OpenAiCompatAdapter", () => {
       toolChoice: "none",
     });
 
-    const invokeArgs = mockInvoke.mock.calls[0][1];
+    const invokeArgs = mockInvoke.mock.calls[0][1]!;
     expect(invokeArgs.req.body_json.tool_choice).toBe("none");
   });
 
@@ -156,7 +156,7 @@ describe("OpenAiCompatAdapter", () => {
       reasoningEffort: "xhigh",
     });
 
-    const invokeArgs = mockInvoke.mock.calls[0][1];
+    const invokeArgs = mockInvoke.mock.calls[0][1]!;
     expect(invokeArgs.req.body_json.reasoning_effort).toBe("high");
   });
 
@@ -181,7 +181,7 @@ describe("OpenAiCompatAdapter", () => {
       reasoningEffort: "high",
     });
 
-    const invokeArgs = mockInvoke.mock.calls[0][1];
+    const invokeArgs = mockInvoke.mock.calls[0][1]!;
     expect(invokeArgs.req.headers["Authorization"]).toBeUndefined();
     expect(invokeArgs.req.body_json.reasoning_effort).toBeUndefined();
   });
@@ -209,7 +209,7 @@ describe("OpenAiCompatAdapter", () => {
       reasoningEffort: "medium",
     });
 
-    expect(mockInvoke.mock.calls[0][1].req.body_json.reasoning_effort).toBeUndefined();
+    expect(mockInvoke.mock.calls[0][1]!.req.body_json.reasoning_effort).toBeUndefined();
 
     const adapterWithReasoning = createProviderAdapter({
       provider: "custom",
@@ -227,7 +227,7 @@ describe("OpenAiCompatAdapter", () => {
       reasoningEffort: "medium",
     });
 
-    expect(mockInvoke.mock.calls[1][1].req.body_json.reasoning_effort).toBe("medium");
+    expect(mockInvoke.mock.calls[1][1]!.req.body_json.reasoning_effort).toBe("medium");
   });
 
   it("throws TransientProviderError on 429", async () => {
@@ -328,7 +328,7 @@ describe("OpenAiCompatAdapter", () => {
 
     expect(mockInvoke).toHaveBeenCalledTimes(2);
     // 2nd call body should not have reasoning_effort
-    expect(mockInvoke.mock.calls[1][1].req.body_json.reasoning_effort).toBeUndefined();
+    expect(mockInvoke.mock.calls[1][1]!.req.body_json.reasoning_effort).toBeUndefined();
     expect(res.content).toBe("Fallback success");
   });
 

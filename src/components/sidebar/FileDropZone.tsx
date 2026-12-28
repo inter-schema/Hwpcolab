@@ -21,7 +21,10 @@ export const FileDropZone: React.FC = () => {
       const parsed = await parseLocalAttachment(filePath, bytes);
       addAttachment(parsed);
     } catch (e: any) {
-      alert(`파일 첨부 오류: ${e?.message || e}`);
+      useDocStore.getState().setStatusNotice({
+        type: "error",
+        message: `파일 첨부 오류: ${e?.message || e}`,
+      });
     } finally {
       setLoading(false);
       setLoadingFileName(null);
@@ -49,7 +52,10 @@ export const FileDropZone: React.FC = () => {
         }
       }
     } catch (err: any) {
-      alert(`파일 첨부 처리 오류: ${err?.message || err}`);
+      useDocStore.getState().setStatusNotice({
+        type: "error",
+        message: `파일 첨부 처리 오류: ${err?.message || err}`,
+      });
     } finally {
       setLoading(false);
       setLoadingFileName(null);
@@ -70,7 +76,10 @@ export const FileDropZone: React.FC = () => {
         el?.click();
       }
     } catch (e: any) {
-      alert(`파일 선택 실패: ${e?.message || e}`);
+      useDocStore.getState().setStatusNotice({
+        type: "error",
+        message: `파일 선택 실패: ${e?.message || e}`,
+      });
     }
   };
 

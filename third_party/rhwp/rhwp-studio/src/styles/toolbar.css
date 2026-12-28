@@ -7,15 +7,17 @@
   --tb-scroll-nav-edge-gap: 4px;
   position: relative;
   display: flex;
-  flex-wrap: nowrap;
-  align-items: stretch;
+  flex-wrap: wrap;
+  align-items: center;
+  align-content: flex-start;
+  row-gap: 2px;
   padding: 2px var(--tb-resting-inline-padding);
   background: linear-gradient(to bottom, var(--ui-toolbar-bg-start), var(--ui-toolbar-bg-end));
   border-bottom: 1px solid var(--ui-border);
   flex-shrink: 0;
-  height: 56px;
   min-height: 56px;
-  overflow: hidden;
+  height: auto;
+  overflow: visible;
 }
 
 .tb-scroll-viewport {
@@ -193,6 +195,8 @@
 
 .tb-sep {
   width: 1px;
+  height: 36px;
+  align-self: center;
   margin: 4px 4px;
   background: var(--ui-border);
   flex-shrink: 0;

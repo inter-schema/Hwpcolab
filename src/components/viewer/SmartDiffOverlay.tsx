@@ -61,7 +61,10 @@ export const SmartDiffOverlay: React.FC = () => {
       await acceptDiffItem(item.id);
     } catch (err: any) {
       console.error("[SmartDiffOverlay] 변경 적용 실패:", err);
-      alert(`변경 적용 실패:\n${err?.message || err}`);
+      useDocStore.getState().setStatusNotice({
+        type: "error",
+        message: `변경 적용 실패: ${err?.message || err}`,
+      });
     } finally {
       setApplyingItemId(null);
     }

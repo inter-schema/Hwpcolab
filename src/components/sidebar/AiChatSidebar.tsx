@@ -310,7 +310,10 @@ export const AiChatSidebar: React.FC = () => {
     await syncHopToStaging();
     const currentMd = useDocStore.getState().docMarkdown;
     if (!currentMd) {
-      alert("문서 내용이 비어있습니다.");
+      useDocStore.getState().setStatusNotice({
+        type: "info",
+        message: "문서 내용이 비어있습니다.",
+      });
       return;
     }
     const lines = currentMd.split("\n").filter((l) => l.trim().length > 0 && !l.startsWith("|"));
@@ -619,12 +622,19 @@ export const AiChatSidebar: React.FC = () => {
             <button
               id="ai-chat-send-btn"
               data-testid="ai-chat-send-btn"
-              type="submit"
+              type="button"
+              onClick={() => {
+                void handleSend();
+              }}
               disabled={loading || !inputMessage.trim()}
-              className="p-1.5 bg-[#0F4C5C] hover:bg-[#0b3946] disabled:opacity-30 text-white rounded-xl transition-colors shrink-0 self-end"
+              className="p-1.5 bg-[#0F4C5C] hover:bg-[#0b3946] disabled:opacity-30 text-white rounded-xl transition-colors shrink-0 self-end cursor-pointer"
               title="메시지 전송"
             >
-              {loading ? <Loader2 className="w-3.5 h-3.5 animate-spin" /> : <Send className="w-3.5 h-3.5" />}
+              {loading ? (
+                <Loader2 className="w-3.5 h-3.5 animate-spin pointer-events-none" />
+              ) : (
+                <Send className="w-3.5 h-3.5 pointer-events-none" />
+              )}
             </button>
           </div>
         </form>

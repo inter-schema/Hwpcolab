@@ -58,9 +58,9 @@ export type SelectionTarget =
         row: number;
         col: number;
         text: string;
-        bbox: CellBBox;
+        bbox?: CellBBox;
       }>;
-      unionRect: { pageIndex: number; x: number; y: number; width: number; height: number };
+      unionRect?: { pageIndex: number; x: number; y: number; width: number; height: number };
     };
 
 export type DirectEditingTarget =
@@ -80,10 +80,34 @@ export type DirectEditingTarget =
       rect: { pageIndex: number; x: number; y: number; width: number; height: number };
     };
 
+export type EngineBackendMode = "rust" | "shadow" | "node";
+
 export interface OpenedDocSession {
   original_path: string;
   staging_path: string;
   file_name: string;
   is_hwpx: boolean;
   bytes: number[] | Uint8Array;
+  session_id?: string;
+  revision?: number;
 }
+
+export interface SessionRevisionPayload {
+  sessionId: string;
+  revision: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  bytes: number[] | Uint8Array;
+}
+
+export interface ApplyUnifiedOpsResponse {
+  ok: boolean;
+  backendUsed: string;
+  revision: number;
+  canUndo: boolean;
+  canRedo: boolean;
+  bytes: number[] | Uint8Array;
+  tablesMeta: TableCoordinateMeta[];
+  docMarkdown: string;
+}
+

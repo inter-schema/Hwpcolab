@@ -79,10 +79,34 @@ function emitStatus(services: CommandServices, message: string): void {
   services.eventBus.emit('desktop-status', message);
 }
 
+async function notifyInline(
+  services: CommandServices,
+  type: 'info' | 'success' | 'error',
+  message: string,
+): Promise<void> {
+  emitStatus(services, message);
+  try {
+    const { useDocStore } = await import('../../../store/useDocStore');
+    useDocStore.getState().setStatusNotice?.({ type, message });
+  } catch {
+    // Store unavailable in standalone unit harness
+  }
+}
+
 function reportCommandError(services: CommandServices, action: string, error: unknown): void {
   const message = error instanceof Error ? error.message : String(error);
+  if (message.includes('E_SAVE_CANCELLED') || message.includes('저장이 취소')) {
+    emitStatus(services, '저장이 취소되었습니다');
+    return;
+  }
   emitStatus(services, `${action} 실패: ${message}`);
-  alert(`${action}에 실패했습니다:\n${message}`);
+  if (isTauriEnv()) {
+    void notifyInline(services, 'error', `${action} 실패: ${message}`);
+    return;
+  }
+  if (typeof alert === 'function') {
+    alert(`${action}에 실패했습니다:\n${message}`);
+  }
 }
 
 async function runDesktopAction(
@@ -134,7 +158,11 @@ const desktopCommands = new Map<string, CommandDef>([
       const documents = await desktop.listRecentDocuments();
       if (documents.length === 0) {
         emitStatus(services, '최근 문서가 없습니다');
-        alert('최근 문서가 없습니다.');
+        if (isTauriEnv()) {
+          await notifyInline(services, 'info', '최근 문서가 없습니다.');
+        } else if (typeof alert === 'function') {
+          alert('최근 문서가 없습니다.');
+        }
         return;
       }
 
@@ -162,29 +190,55 @@ const desktopCommands = new Map<string, CommandDef>([
   })],
   ['file:save', withDesktopOverride('file:save', async (services) => {
     const desktop = desktopBridge(services.wasm);
-    if (!desktop) return upstream('file:save').execute(services);
+    if (desktop) {
+      await runDesktopAction(services, '저장', async () => {
+        emitStatus(services, '저장 중...');
+        const result = await desktop.saveDocumentFromCommand();
+        if (result) {
+          services.eventBus.emit('desktop-document-saved', result);
+          emitStatus(services, '저장 완료');
+        }
+      });
+      return;
+    }
 
-    await runDesktopAction(services, '저장', async () => {
-      emitStatus(services, '저장 중...');
-      const result = await desktop.saveDocumentFromCommand();
-      if (result) {
-        services.eventBus.emit('desktop-document-saved', result);
+    if (isTauriEnv()) {
+      await runDesktopAction(services, '저장', async () => {
+        emitStatus(services, '저장 중...');
+        const { useDocStore } = await import('../../../store/useDocStore');
+        await useDocStore.getState().saveToOriginalFile();
         emitStatus(services, '저장 완료');
-      }
-    });
+      });
+      return;
+    }
+
+    return upstream('file:save').execute(services);
   })],
   ['file:save-as', withDesktopOverride('file:save-as', async (services) => {
     const desktop = desktopBridge(services.wasm);
-    if (!desktop) return upstream('file:save-as').execute(services);
+    if (desktop) {
+      await runDesktopAction(services, '다른 이름으로 저장', async () => {
+        emitStatus(services, '다른 이름으로 저장 중...');
+        const result = await desktop.saveDocumentAsFromCommand();
+        if (result) {
+          services.eventBus.emit('desktop-document-saved', result);
+          emitStatus(services, '저장 완료');
+        }
+      });
+      return;
+    }
 
-    await runDesktopAction(services, '다른 이름으로 저장', async () => {
-      emitStatus(services, '다른 이름으로 저장 중...');
-      const result = await desktop.saveDocumentAsFromCommand();
-      if (result) {
-        services.eventBus.emit('desktop-document-saved', result);
+    if (isTauriEnv()) {
+      await runDesktopAction(services, '다른 이름으로 저장', async () => {
+        emitStatus(services, '다른 이름으로 저장 중...');
+        const { useDocStore } = await import('../../../store/useDocStore');
+        await useDocStore.getState().saveAsNewFile();
         emitStatus(services, '저장 완료');
-      }
-    });
+      });
+      return;
+    }
+
+    return upstream('file:save-as').execute(services);
   })],
   ['file:print', withDesktopOverride('file:print', async (services) => {
     const statusEl = document.getElementById('sb-message');
@@ -203,7 +257,11 @@ const desktopCommands = new Map<string, CommandDef>([
     } catch (error) {
       const message = error instanceof Error ? error.message : String(error);
       if (statusEl) statusEl.textContent = `인쇄 실패: ${message}`;
-      alert(`인쇄에 실패했습니다:\n${message}`);
+      if (isTauriEnv()) {
+        await notifyInline(services, 'error', `인쇄 실패: ${message}`);
+      } else if (typeof alert === 'function') {
+        alert(`인쇄에 실패했습니다:\n${message}`);
+      }
     }
   })],
 ]);
@@ -229,7 +287,11 @@ const hopOnlyCommands: CommandDef[] = [
     async execute(services) {
       const desktop = desktopBridge(services.wasm);
       if (!desktop) {
-        alert('PDF 내보내기는 HOP 데스크톱 앱에서 지원합니다.');
+        if (isTauriEnv()) {
+          await notifyInline(services, 'info', 'PDF 내보내기는 HOP 데스크톱 앱에서 지원합니다.');
+        } else if (typeof alert === 'function') {
+          alert('PDF 내보내기는 HOP 데스크톱 앱에서 지원합니다.');
+        }
         return;
       }
 

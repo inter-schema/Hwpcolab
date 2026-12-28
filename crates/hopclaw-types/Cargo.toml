@@ -1,0 +1,19 @@
+[package]
+name = "hopclaw-types"
+version.workspace = true
+edition.workspace = true
+license.workspace = true
+authors.workspace = true
+description = "Shared Rust type contracts, EditPlan IR, TableWalker, and storage traits for HOP-Claw"
+
+[features]
+default = []
+# Enable `ts-rs` TypeScript definition emission in CI / codegen tasks.
+ts-bindings = ["dep:ts-rs"]
+
+[dependencies]
+serde.workspace = true
+serde_json.workspace = true
+thiserror.workspace = true
+ts-rs = { workspace = true, optional = true }
+

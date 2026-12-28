@@ -123,7 +123,7 @@ describe("Nested Table GUI & Store Integration (nestedTable.gui.test.ts)", () =>
       isHwpx: true,
       fileBytes: initialBytes,
       undoHistoryBytes: [],
-      tablesMeta: initialTables,
+      tablesMeta: initialTables.map((t) => ({ ...t, sec: t.sectionIndex, para: 0, ctrl: 0 })),
     });
 
     // Execute human nested table insertion: 2x2 nested table inside Table 0, Row 8, Col 1
@@ -235,11 +235,10 @@ describe("Nested Table GUI & Store Integration (nestedTable.gui.test.ts)", () =>
     expect(applySpy).toHaveBeenCalledWith(0, 1, 1, 3, 4);
   });
 
-  it("4. InlineQuickToolbar alerts when clicked on non-HWPX file", async () => {
-    const alertSpy = vi.spyOn(window, "alert").mockImplementation(() => {});
-
+  it("4. InlineQuickToolbar reports non-blocking notice when clicked on non-HWPX file", async () => {
     useDocStore.setState({
       isHwpx: false,
+      statusNotice: null,
       selection: {
         kind: "table_cells",
         tableIndex: 0,
@@ -265,8 +264,6 @@ describe("Nested Table GUI & Store Integration (nestedTable.gui.test.ts)", () =>
       button.click();
     });
 
-    expect(alertSpy).toHaveBeenCalledWith(
-      expect.stringContaining("HWPX")
-    );
+    expect(useDocStore.getState().statusNotice?.message).toContain("HWPX");
   });
 });

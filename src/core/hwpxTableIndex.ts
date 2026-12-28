@@ -84,6 +84,9 @@ export interface HwpxParsedCell {
 
 export interface HwpxParsedTable {
   sectionIndex: number;
+  sec?: number;
+  para?: number;
+  ctrl?: number;
   tableIndex: number; // document pre-order index
   depth: number;
   parentTableIndex?: number;
@@ -176,6 +179,9 @@ export function parseHwpxSectionTables(
 
       const parsedTable: HwpxParsedTable = {
         sectionIndex,
+        sec: sectionIndex,
+        para: 0,
+        ctrl: 0,
         tableIndex: currentTableIndex,
         depth,
         parentTableIndex,

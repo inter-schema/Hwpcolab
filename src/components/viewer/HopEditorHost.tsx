@@ -485,7 +485,10 @@ export const HopEditorHost: React.FC = () => {
       await acceptAllDiffs();
     } catch (err: any) {
       console.error("[HopEditorHost] 변경사항 모두 적용 실패:", err);
-      alert(`변경사항 적용 중 오류가 발생했습니다:\n${err?.message || err}`);
+      useDocStore.getState().setStatusNotice({
+        type: "error",
+        message: `변경사항 적용 중 오류가 발생했습니다: ${err?.message || err}`,
+      });
     } finally {
       setIsApplyingDiffs(false);
     }
@@ -628,8 +631,8 @@ export const HopEditorHost: React.FC = () => {
 
       {/* Floating AI Inline Action Button (and selection trigger) */}
       <div className="pointer-events-none absolute inset-0 z-30">
-        {/* Top-right floating AI quick action & Smart Diff summary bar inside editor canvas area */}
-        <div className="pointer-events-auto absolute right-5 top-[118px] flex items-center gap-2">
+        {/* Bottom-right floating AI quick action & Smart Diff summary bar above #status-bar */}
+        <div className="pointer-events-auto absolute right-4 bottom-9 z-30 flex flex-wrap items-center justify-end gap-2 max-w-[calc(100%-2rem)]">
           {pendingDiffCount > 0 && (
             <div
               data-testid="smart-diff-banner"
