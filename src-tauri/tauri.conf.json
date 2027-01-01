@@ -62,7 +62,8 @@
     "copyright": "Copyright (C) 2026 HOP-Claw Contributors. Licensed under GNU GPL v3.0.",
     "licenseFile": "../LICENSE",
     "resources": [
-      "../resources/claw-hwp/**/*",
+      "../resources/kordoc/**/*",
+      "../resources/skills/**/*",
       "../LICENSE"
     ],
     "fileAssociations": [

@@ -16,7 +16,7 @@ import { InlineQuickToolbar } from "../components/floating/InlineQuickToolbar";
 (globalThis as any).IS_REACT_ACT_ENVIRONMENT = true;
 
 const SAMPLE_HWPX = path.resolve("samples/(날짜)(교시)(과목명)교수.학습과정안(이름).hwpx");
-const SCRIPT_PATH = path.resolve("resources/claw-hwp/scripts/hwpx-edit.js");
+const SCRIPT_PATH = path.resolve("resources/kordoc/scripts/kordoc_edit.cjs");
 
 function runHwpxEdit(payload: any): Promise<{ code: number; stdout: any; stderr: string }> {
   return new Promise((resolvePromise, rejectPromise) => {
@@ -81,7 +81,7 @@ describe("Nested Table GUI & Store Integration (nestedTable.gui.test.ts)", () =>
     ).rejects.toThrow("중첩 표는 국가 표준 HWPX 문서에서만 지원됩니다");
   });
 
-  it("2. applyHumanNestedTableInsert executes hwpx-edit.js engine, updates XML structure, and supports undo", async () => {
+  it("2. applyHumanNestedTableInsert executes Kordoc edit adapter, updates XML structure, and supports undo", async () => {
     const testFile = path.join(tempDir, "sample_nested.hwpx");
     fs.copyFileSync(SAMPLE_HWPX, testFile);
     const initialBytes = fs.readFileSync(testFile);
@@ -91,7 +91,7 @@ describe("Nested Table GUI & Store Integration (nestedTable.gui.test.ts)", () =>
     expect(initialTables).toHaveLength(1);
     expect(initialTables[0].depth).toBe(0);
 
-    // Mock runtimeInvoke to delegate execute_claw_ops directly to real hwpx-edit.js
+    // Mock runtimeInvoke to delegate execute_claw_ops directly to real kordoc_edit.cjs
     vi.spyOn(runtimeInvokeModule, "runtimeInvoke").mockImplementation(async (cmd: string, args?: any) => {
       if (cmd === "execute_claw_ops") {
         const payload = JSON.parse(args.payloadJson);

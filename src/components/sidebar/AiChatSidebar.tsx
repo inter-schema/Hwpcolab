@@ -144,7 +144,7 @@ export const AiChatSidebar: React.FC = () => {
           latestState = useDocStore.getState();
         } catch (err: any) {
           throw new Error(
-            `문서 본문/표 추출 중 엔진 오류가 발생했습니다: ${err?.message || err}. Node.js 설치 및 claw-hwp 엔진을 확인해 주세요.`
+            `문서 본문/표 추출 중 엔진 오류가 발생했습니다: ${err?.message || err}. Node.js 20+ 설치 및 Kordoc 엔진을 확인해 주세요.`
           );
         }
       }
@@ -208,6 +208,7 @@ export const AiChatSidebar: React.FC = () => {
         autoMaskPii: latestState.autoMaskPii,
         userPrompt: textToSend,
         attachmentsContext,
+        hasAttachments: latestState.attachments.length > 0,
         memoryContext,
         // Agentic Track 3 Options
         reasoningEffort: latestState.reasoningEffort,

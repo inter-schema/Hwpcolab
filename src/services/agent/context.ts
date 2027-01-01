@@ -2,6 +2,7 @@ import type { TableCoordinateMeta, SelectionTarget } from "../../types/hwp.ts";
 import type { LayoutReport } from "../../core/layoutInspector.ts";
 import { formatLayoutReportForPrompt } from "../../core/layoutInspector.ts";
 import type { NeutralMessage } from "./types.ts";
+import { buildAttachmentSkillNotice } from "./skills.ts";
 
 export const DOC_MARKDOWN_THRESHOLD = 12000;
 export const TOOL_RESULT_MAX_LENGTH = 4000;
@@ -265,6 +266,7 @@ export function buildDocumentContext(options: {
   selection?: SelectionTarget | null;
   initialReport?: LayoutReport | null;
   attachmentsContext?: string;
+  hasAttachments?: boolean;
   userPrompt?: string;
 }): string {
   const parts: string[] = [];
@@ -325,6 +327,12 @@ export function buildDocumentContext(options: {
   // 5. Attachments
   if (options.attachmentsContext) {
     parts.push(`### [사용자가 첨부한 로컬 참고자료 (Excel / PDF / HWP 등)]\n${options.attachmentsContext}`);
+  }
+
+  // 5-1. Format-agnostic document-skill notice: shown for ANY attached file,
+  // regardless of extension/format. Full SKILL.md is only loaded on demand.
+  if (options.attachmentsContext || options.hasAttachments) {
+    parts.push(buildAttachmentSkillNotice());
   }
 
   // 6. User prompt

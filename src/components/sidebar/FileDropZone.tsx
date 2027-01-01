@@ -60,7 +60,7 @@ export const FileDropZone: React.FC = () => {
     try {
       if (isTauriEnv()) {
         const picked = await invoke<string | null>("pick_local_file", {
-          extensions: ["docx", "xlsx", "xls", "csv", "pdf", "hwp", "hwpx", "png", "jpg", "txt"],
+          extensions: ["docx", "dotx", "xlsx", "xls", "csv", "pptx", "ppt", "pdf", "hwp", "hwpx", "png", "jpg", "txt"],
         });
         if (picked) {
           await processFileByPath(picked);
@@ -121,7 +121,7 @@ export const FileDropZone: React.FC = () => {
         data-testid="attachment-file-input"
         type="file"
         multiple
-        accept=".docx,.xlsx,.xls,.csv,.pdf,.hwp,.hwpx,.png,.jpg,.jpeg,.txt,.md"
+        accept=".docx,.dotx,.xlsx,.xls,.csv,.pptx,.ppt,.pdf,.hwp,.hwpx,.png,.jpg,.jpeg,.txt,.md"
         className="hidden"
         onChange={async (e) => {
           const files = Array.from(e.target.files || []);
@@ -198,7 +198,7 @@ export const FileDropZone: React.FC = () => {
           ) : (
             <>
               <Paperclip className="w-3.5 h-3.5 text-slate-500 shrink-0" />
-              <span>파일 첨부 또는 끌어다 놓기 (DOCX·XLSX·PDF·HWP)</span>
+              <span>파일 첨부 또는 끌어다 놓기 (DOCX·XLSX·PPTX·PDF·HWP)</span>
             </>
           )}
         </button>

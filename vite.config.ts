@@ -31,7 +31,7 @@ const UPSTREAM_SRC_DIR = resolve(ROOT_DIR, "third_party/rhwp/rhwp-studio/src");
 const WASM_DIR = resolve(ROOT_DIR, "public/vendor/rhwp");
 const FONTS_DIR = resolve(ROOT_DIR, "assets/fonts");
 const STAGING_DIR = resolve(ROOT_DIR, ".hop-staging");
-const SCRIPTS_DIR = resolve(ROOT_DIR, "resources/claw-hwp/scripts");
+const SCRIPTS_DIR = resolve(ROOT_DIR, "resources/kordoc/scripts");
 
 const MAX_ATTACHMENT_BYTES = 128 * 1024 * 1024;
 const activeHttpRequests = new ActiveHttpRequests();
@@ -46,22 +46,27 @@ function hasZipLocalFileHeader(bytes: Uint8Array): boolean {
   );
 }
 
-function runClawScriptWithStdin(
+function runKordocScriptWithStdin(
   scriptPath: string,
   payloadJson: string,
-  timeoutMs = 30_000
+  extraArg?: string,
+  timeoutMs = 60_000
 ): Promise<{ ok: boolean; stdout_json: unknown; stderr: string }> {
   return new Promise((resolvePromise, rejectPromise) => {
-    const child = spawn(process.execPath, [scriptPath], {
-      stdio: ["pipe", "pipe", "pipe"],
-    });
+    const child = spawn(
+      process.execPath,
+      extraArg ? [scriptPath, extraArg] : [scriptPath],
+      {
+        stdio: ["pipe", "pipe", "pipe"],
+      }
+    );
     const stdoutChunks: Buffer[] = [];
     const stderrChunks: Buffer[] = [];
 
     const timer = setTimeout(() => {
       child.kill("SIGKILL");
       rejectPromise(
-        new Error("claw 실행 타임아웃: 30초 내에 프로세스가 응답하지 않았습니다.")
+        new Error("Kordoc 실행 타임아웃: 60초 내에 프로세스가 응답하지 않았습니다.")
       );
     }, timeoutMs);
 
@@ -217,7 +222,7 @@ async function handleBridgeCommand(
     case "inspect_document": {
       const rawPath = String(args.filePath ?? args.file_path ?? "");
       const target = resolve(ROOT_DIR, rawPath);
-      const script = join(SCRIPTS_DIR, "extract_text.js");
+      const script = join(SCRIPTS_DIR, "kordoc_extract.cjs");
       const { stdout } = await execFileAsync(
         process.execPath,
         [script, "--inspect", "--with-cell-text", target],
@@ -229,7 +234,7 @@ async function handleBridgeCommand(
     case "extract_markdown": {
       const rawPath = String(args.filePath ?? args.file_path ?? "");
       const target = resolve(ROOT_DIR, rawPath);
-      const script = join(SCRIPTS_DIR, "extract_text.js");
+      const script = join(SCRIPTS_DIR, "kordoc_extract.cjs");
       const { stdout } = await execFileAsync(
         process.execPath,
         [script, "--format", "markdown", target],
@@ -241,8 +246,12 @@ async function handleBridgeCommand(
     case "execute_claw_ops": {
       const isHwpx = Boolean(args.isHwpx ?? args.is_hwpx);
       const payloadJson = String(args.payloadJson ?? args.payload_json ?? "{}");
-      const script = join(SCRIPTS_DIR, isHwpx ? "hwpx-edit.js" : "create.js");
-      return await runClawScriptWithStdin(script, payloadJson);
+      const script = join(SCRIPTS_DIR, "kordoc_edit.cjs");
+      return await runKordocScriptWithStdin(
+        script,
+        payloadJson,
+        isHwpx ? "--is-hwpx" : "--is-hwp"
+      );
     }
 
     case "call_llm_http": {

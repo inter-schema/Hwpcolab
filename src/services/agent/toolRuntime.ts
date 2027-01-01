@@ -13,6 +13,12 @@ import { lintOps } from "../policyGuard.ts";
 import type { AgentStepEvent } from "../aiOrchestrator.ts";
 import type { NeutralToolCall, NeutralToolSpec } from "./types.ts";
 import { truncateToolResult, executeReadDocument } from "./context.ts";
+import {
+  LOAD_SKILL_TOOL,
+  LOAD_SKILL_TOOL_NAME,
+  SKILL_RESULT_MAX_LENGTH,
+  loadDocumentSkill,
+} from "./skills.ts";
 
 export const INSPECT_LAYOUT_TOOL: NeutralToolSpec = {
   name: "inspect_layout",
@@ -153,13 +159,14 @@ export const DEFAULT_V2_TOOLS: NeutralToolSpec[] = [
   READ_DOCUMENT_TOOL,
   APPLY_TRIAL_EDITS_TOOL,
   PROPOSE_HWP_EDITS_TOOL_SPEC,
+  LOAD_SKILL_TOOL,
 ];
 
 /**
  * Check if a tool is a read-only query that can run concurrently with other read tools.
  */
 export function isReadOnlyTool(name: string): boolean {
-  return name === "inspect_layout" || name === "read_document";
+  return name === "inspect_layout" || name === "read_document" || name === LOAD_SKILL_TOOL_NAME;
 }
 
 /**
@@ -326,7 +333,8 @@ export class ToolRuntime {
       this.excludedRegions,
       this.autoMaskPii
     );
-    return truncateToolResult(masked, 4000);
+    const maxLength = call.name === LOAD_SKILL_TOOL_NAME ? SKILL_RESULT_MAX_LENGTH : 4000;
+    return truncateToolResult(masked, maxLength);
   }
 
   private async executeInternal(call: NeutralToolCall): Promise<string> {
@@ -353,6 +361,9 @@ export class ToolRuntime {
 
       case "apply_trial_edits":
         return await this.handleApplyTrialEdits(args);
+
+      case LOAD_SKILL_TOOL_NAME:
+        return this.handleLoadSkill(args);
 
       default:
         return JSON.stringify({
@@ -398,6 +409,15 @@ export class ToolRuntime {
     }
 
     return formatLayoutReportForPrompt(this.currentReport);
+  }
+
+  private handleLoadSkill(args: Record<string, any>): string {
+    const name = String(args.name || "").trim();
+    this.emitStep({
+      type: "inspect",
+      message: `도구 호출: 문서 스킬 불러오기 (${name || "이름 없음"})`,
+    });
+    return loadDocumentSkill(name);
   }
 
   private handleReadDocument(args: Record<string, any>): string {

@@ -6,7 +6,7 @@ import { spawn } from "node:child_process";
 import { unzipSync, strFromU8 } from "fflate";
 import { parseHwpxTablesFromBytes } from "./hwpxTableIndex.ts";
 
-const SCRIPT_PATH = path.resolve("resources/claw-hwp/scripts/hwpx-edit.js");
+const SCRIPT_PATH = path.resolve("resources/kordoc/scripts/kordoc_edit.cjs");
 const SAMPLE_HWPX = path.resolve("samples/(날짜)(교시)(과목명)교수.학습과정안(이름).hwpx");
 
 function runHwpxEdit(payload: any): Promise<{ code: number; stdout: any; stderr: string }> {

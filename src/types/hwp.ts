@@ -13,9 +13,9 @@ export interface CellBBox {
 
 export interface TableCoordinateMeta {
   tableIndex: number; // 0-based
-  sec: number;        // for create.js (.hwp)
-  para: number;       // for create.js (.hwp)
-  ctrl: number;       // for create.js (.hwp)
+  sec: number;        // for .hwp table coordinates
+  para: number;       // for .hwp table coordinates
+  ctrl: number;       // for .hwp table coordinates
   rowCount: number;
   colCount: number;
   parentTableIndex?: number;

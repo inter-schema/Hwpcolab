@@ -54,9 +54,9 @@ export async function getRhwpModule(): Promise<any> {
         const path = await import("node:path");
         const url = await import("node:url");
         const candidates = [
-          path.resolve(process.cwd(), "resources/claw-hwp/scripts/vendor/rhwp"),
-          path.resolve(process.cwd(), "vendor/rhwp-core"),
           path.resolve(process.cwd(), "public/vendor/rhwp"),
+          path.resolve(process.cwd(), "resources/kordoc/scripts/vendor/rhwp"),
+          path.resolve(process.cwd(), "vendor/rhwp-core"),
         ];
         let chosenDir = candidates.find(d => fs.existsSync(path.join(d, "rhwp.js")));
         if (!chosenDir) chosenDir = candidates[0];

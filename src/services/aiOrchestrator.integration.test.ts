@@ -456,4 +456,60 @@ describe("aiOrchestrator Multi-Provider & Loop Integration Tests", () => {
       });
     }
   });
+
+  it("injects the format-agnostic document-skill notice and exposes load_skill when any attachment is present", async () => {
+    let capturedBody: any = null;
+    const mockInvoke = vi.mocked(runtimeModule.runtimeInvoke);
+    mockInvoke.mockImplementation(async (cmd: string, args: any) => {
+      if (cmd === "call_llm_http") {
+        capturedBody = args?.req?.body_json || {};
+        return {
+          status: 200,
+          body: {
+            id: "chatcmpl-no-tools",
+            object: "chat.completion",
+            choices: [
+              {
+                index: 0,
+                message: { role: "assistant", content: "첨부 문서를 요약했습니다." },
+                finish_reason: "stop",
+              },
+            ],
+          },
+        };
+      }
+      return null;
+    });
+
+    const options: AiRequestOptions = {
+      provider: "custom",
+      apiKey: "",
+      model: "test-model",
+      customEndpoint: "https://example.com/v1/chat/completions",
+      loopMode: "v2",
+      docMarkdown: "",
+      tablesMeta: [],
+      selection: null,
+      excludedRegions: [],
+      autoMaskPii: false,
+      userPrompt: "첨부 파일은 무엇인가요?",
+      // Unknown/unsupported attachment format: no parsed text, only the fact an attachment exists.
+      attachmentsContext: "",
+      hasAttachments: true,
+    };
+
+    const result = await orchestrateAiEdit(options);
+    expect(result.summary).toContain("요약");
+
+    const serialized = JSON.stringify(capturedBody);
+    expect(serialized).toContain("문서 스킬 안내");
+    expect(serialized).toContain("load_skill");
+    expect(serialized).toContain("docx");
+    expect(serialized).toContain("pptx");
+    expect(serialized).toContain("xlsx");
+    const toolNames = (capturedBody?.tools || []).map(
+      (t: any) => t?.function?.name || t?.name || t?.input_schema?.name
+    );
+    expect(toolNames).toContain("load_skill");
+  });
 });

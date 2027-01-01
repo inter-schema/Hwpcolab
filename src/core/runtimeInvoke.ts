@@ -10,7 +10,7 @@ export function isTauriEnv(): boolean {
 /**
  * Tauri 데스크톱 런타임에서는 네이티브 Tauri invoke를 호출하고,
  * Vite 개발 서버 / Playwright E2E 브라우저 환경에서는 로컬 Node.js 브리지(/__hop_claw_api/*)를 호출하여
- * 동일한 claw-hwp 스크립트 실행, 스테이징 파일 관리, LLM 프록시를 100% 동일하게 수행합니다.
+ * 동일한 Kordoc 어댑터 스크립트 실행, 스테이징 파일 관리, LLM 프록시를 100% 동일하게 수행합니다.
  */
 export async function runtimeInvoke<T = any>(cmd: string, args: Record<string, any> = {}): Promise<T> {
   if (isTauriEnv()) {

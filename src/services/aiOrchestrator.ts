@@ -24,6 +24,12 @@ import { ToolsUnsupportedError } from "./agent/types.ts";
 import { callLegacyTurn } from "./agent/legacyBridge.ts";
 import { createProviderAdapter } from "./agent/adapters/index.ts";
 import { runAgentLoopV2 } from "./agent/loopV2.ts";
+import {
+  ATTACHMENT_SKILL_NOTICE,
+  LOAD_SKILL_TOOL,
+  LOAD_SKILL_TOOL_NAME,
+  loadDocumentSkill,
+} from "./agent/skills.ts";
 
 export type ReasoningEffort = "none" | "low" | "medium" | "high" | "xhigh";
 
@@ -213,6 +219,7 @@ export const INLINE_QUICK_ACTION_PROMPTS: Record<string, string> = {
 const SYSTEM_PROMPT = `당신은 대한민국 공문서 및 한컴오피스(HWP/HWPX) 전문 편집 AI 협업 어시스턴트입니다.
 사용자의 요청과 첨부 문서, 선택 영역, 레이아웃 실측 보고서를 종합 분석하여 propose_hwp_edits 도구를 호출하십시오.
 사용자가 요약·질문·확인만 요청한 경우에는 [문서 전체 마크다운 내용]과 [현재 문서 구조 요약]에 실제로 들어 있는 내용을 근거로 summary에 직접 답하고 diffItems는 빈 배열로 반환하십시오.
+문서가 첨부된 경우 [문서 스킬 안내]가 함께 제공됩니다. 첨부 파일의 형식·확장자와 관계없이 DOCX·PPTX·XLSX 작업이 필요하면 load_skill 도구로 docx, pptx, xlsx 스킬의 전체 지침을 필요할 때만 불러와 따르십시오. 첨부 문서 읽기/파싱 자체는 Kordoc 엔진이 처리하므로 스킬은 문서 생성·편집 지침이 필요할 때만 호출하십시오.
 
 [절대 불변 원칙 - 어기면 한컴오피스 호환성 파괴]
 1. 절대로 셀 텍스트나 문단 텍스트 내부에 마크다운 문법(**굵게**, *기울임*, # 제목)을 문자열로 넣지 마십시오. 한컴오피스는 마크다운 렌더러가 아니므로 별표(**)가 문서에 그대로 인쇄됩니다. 글자 스타일 변경은 반드시 apply_text_style 연산을 사용하십시오.
@@ -265,6 +272,7 @@ export interface AiRequestOptions {
   autoMaskPii: boolean;
   userPrompt: string;
   attachmentsContext?: string;
+  hasAttachments?: boolean;
   memoryContext?: string;
   // Multi-turn Agentic Loop Track 2 Options
   stagingPath?: string;
@@ -330,6 +338,14 @@ const AGENT_TOOLS = [
       name: PROPOSE_HWP_EDITS_TOOL.name,
       description: PROPOSE_HWP_EDITS_TOOL.description,
       parameters: PROPOSE_HWP_EDITS_TOOL.input_schema,
+    },
+  },
+  {
+    type: "function",
+    function: {
+      name: LOAD_SKILL_TOOL.name,
+      description: LOAD_SKILL_TOOL.description,
+      parameters: LOAD_SKILL_TOOL.parameters,
     },
   },
 ];
@@ -432,6 +448,9 @@ export async function orchestrateAiEdit(options: AiRequestOptions): Promise<Orch
 
   if (options.attachmentsContext) {
     contextParts.push(`### [사용자가 첨부한 로컬 참고자료 (Excel / PDF / HWP 등)]\n${options.attachmentsContext}`);
+  }
+  if (options.attachmentsContext || options.hasAttachments) {
+    contextParts.push(ATTACHMENT_SKILL_NOTICE);
   }
 
   if (options.memoryContext && options.memoryContext.trim().length > 0) {
@@ -801,6 +820,14 @@ export async function orchestrateAiEdit(options: AiRequestOptions): Promise<Orch
               content: masker.maskTextForPrompt(JSON.stringify({ ok: true, note: "파일 바이너리 부재로 정적 가드만 통과했습니다." }), options.excludedRegions, options.autoMaskPii),
             });
           }
+        } else if (fnName === LOAD_SKILL_TOOL_NAME) {
+          emitStep({ type: "inspect", message: `도구 호출: 문서 스킬 불러오기 (${callArgs.name || "이름 없음"})` });
+          const skillReply = loadDocumentSkill(String(callArgs.name || ""));
+          messages.push({
+            role: "tool",
+            tool_call_id: call.id,
+            content: masker.maskTextForPrompt(skillReply, options.excludedRegions, options.autoMaskPii),
+          });
         } else if (fnName === "propose_hwp_edits") {
           emitStep({ type: "propose", message: "제안안 도출 검수 및 정책 가드 검사 중..." });
           const proposalSummary = callArgs.summary || "";

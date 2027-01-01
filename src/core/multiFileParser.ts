@@ -6,7 +6,7 @@ export interface ParsedAttachment {
   id: string;
   fileName: string;
   filePath: string;
-  kind: "excel" | "docx" | "pdf" | "hwp" | "image" | "text";
+  kind: "excel" | "docx" | "pptx" | "pdf" | "hwp" | "image" | "text";
   markdownSummary: string;
   structuredData?: any;
 }
@@ -280,7 +280,7 @@ export async function parseLocalAttachment(filePath: string, fileBytes: Uint8Arr
     }
   }
 
-  // 3. 다른 HWP / HWPX 파일 -> claw-hwp extract_text.js로 마크다운 + 표 구조 추출
+  // 3. HWP / HWPX 파일 -> Kordoc 어댑터(extract_markdown / inspect_document)로 마크다운 + 표 구조 추출
   if (["hwp", "hwpx"].includes(ext)) {
     try {
       const md = await runtimeInvoke<string>("extract_markdown", { filePath });
@@ -303,6 +303,28 @@ export async function parseLocalAttachment(filePath: string, fileBytes: Uint8Arr
         filePath,
         kind: "hwp",
         markdownSummary: `[HWP 파싱 실패: ${e?.message || e}]`,
+      };
+    }
+  }
+
+  // 3-1. PowerPoint (.pptx, .ppt) -> Kordoc 어댑터로 마크다운 추출 (Tauri/개발 브리지)
+  if (["pptx", "ppt"].includes(ext)) {
+    try {
+      const md = await runtimeInvoke<string>("extract_markdown", { filePath });
+      return {
+        id: crypto.randomUUID(),
+        fileName,
+        filePath,
+        kind: "pptx",
+        markdownSummary: md || "[빈 슬라이드 덱]",
+      };
+    } catch (e: any) {
+      return {
+        id: crypto.randomUUID(),
+        fileName,
+        filePath,
+        kind: "pptx",
+        markdownSummary: `[PPTX 파싱 실패: ${e?.message || e}]`,
       };
     }
   }
