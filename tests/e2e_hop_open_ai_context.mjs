@@ -12,7 +12,7 @@ const rootDir = process.cwd();
 const shotDir = resolve(rootDir, `tests/screenshots/ctx_${target}`);
 mkdirSync(shotDir, { recursive: true });
 const samplePath = resolve(rootDir, "samples/(날짜)(교시)(과목명)교수.학습과정안(이름).hwp");
-const extractScript = resolve(rootDir, "resources/claw-hwp/scripts/extract_text.js");
+const extractScript = resolve(rootDir, "resources/kordoc/scripts/kordoc_extract.cjs");
 
 const results = [];
 function check(name, pass, detail = "") {

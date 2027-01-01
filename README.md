@@ -298,7 +298,8 @@ npx tauri build
 | Tauri v2 | Windows 데스크톱 애플리케이션 |
 | React 19 / TypeScript | 사용자 인터페이스와 문서 작업 흐름 |
 | @rhwp/core | WASM 기반 HWP/HWPX 파싱·렌더링 및 레이아웃 측정 |
-| claw-hwp | Node.js 사이드카 기반 HWP/HWPX 편집 연산 |
+| Kordoc | Node.js 사이드카 기반 문서 파싱·편집·생성 엔진 (HWP/HWPX/DOCX/PPTX/XLSX/PDF) |
+| Document Skills | `docx`·`pptx`·`xlsx` 스킬 온디맨드 로더 (`load_skill`) |
 | Policy Guard | 편집 연산의 정책·호환성 검사 |
 | Agent Loop | AI 도구 호출, 시험 편집, 검증, Diff 제안 |
 | Writing Memory | 문서 작성 스타일 추출 및 재사용 |
@@ -310,7 +311,8 @@ npx tauri build
 주요 기반 프로젝트:
 
 - [@rhwp/core](https://github.com/hahnlee/rhwp) — WASM 기반 HWP/HWPX 문서 엔진
-- [claw-hwp](https://github.com/DoHyun468/claw-hwp) — HWP/HWPX 편집 사이드카
+- [Kordoc](https://github.com/chrisryugj/kordoc) — 한국 문서 파싱·편집·생성 엔진 (MIT)
+- [Anthropic Skills](https://github.com/anthropics/skills) — `docx`·`pptx`·`xlsx` 문서 스킬 (Apache-2.0)
 - [golbin/hop](https://github.com/golbin/hop) — 한글 문서 뷰어 및 웹 편집 인터페이스 기반
 - [SheetJS CFB](https://github.com/SheetJS/sheetjs) — OLE/CFB 복합 파일 처리 기반
 

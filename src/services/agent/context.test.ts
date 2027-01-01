@@ -200,6 +200,41 @@ describe("context.ts - Agent Context Helpers", () => {
     });
   });
 
+  describe("attachment document-skill notice (format-agnostic)", () => {
+    it("injects the notice whenever any attachment context is present (even unknown extensions)", () => {
+      const ctx = buildDocumentContext({
+        docMarkdown: "# 문서\n\n본문",
+        attachmentsContext: "[첨부파일: mystery.xyz]\n[바이너리 데이터]",
+        userPrompt: "첨부 파일을 요약해줘",
+      });
+      expect(ctx).toContain("### [문서 스킬 안내]");
+      expect(ctx).toContain("load_skill");
+      expect(ctx).toContain("docx");
+      expect(ctx).toContain("pptx");
+      expect(ctx).toContain("xlsx");
+      expect(ctx).toContain("형식·확장자와 관계없이");
+    });
+
+    it("injects the notice when hasAttachments is true even without parsed attachment text", () => {
+      const ctx = buildDocumentContext({
+        hasAttachments: true,
+        attachmentsContext: "",
+        userPrompt: "이 문서 작업해줘",
+      });
+      expect(ctx).toContain("### [문서 스킬 안내]");
+      expect(ctx).not.toContain("사용자가 첨부한 로컬 참고자료");
+    });
+
+    it("does not inject the skill notice when no document is attached", () => {
+      const ctx = buildDocumentContext({
+        docMarkdown: "# 문서\n\n본문",
+        userPrompt: "수정해줘",
+      });
+      expect(ctx).not.toContain("### [문서 스킬 안내]");
+      expect(ctx).not.toContain("load_skill");
+    });
+  });
+
   describe("buildDocumentContext & generateDocumentOutline", () => {
     it("includes full markdown when document length <= 12,000 characters", () => {
       const shortMd = "# 보고서\n\n짧은 내용입니다.";

@@ -251,7 +251,7 @@ describe("Stream A: hwpxTableIndex", () => {
     const SAMPLE_HWPX = path.resolve("samples/(날짜)(교시)(과목명)교수.학습과정안(이름).hwpx");
 
     function runHwpxEdit(payload: any): Promise<{ code: number; stdout: any; stderr: string }> {
-      const scriptPath = path.resolve("resources/claw-hwp/scripts/hwpx-edit.js");
+      const scriptPath = path.resolve("resources/kordoc/scripts/kordoc_edit.cjs");
       return new Promise((resolvePromise, rejectPromise) => {
         const child = spawn("node", [scriptPath], { stdio: ["pipe", "pipe", "pipe"] });
         const stdoutChunks: Buffer[] = [];

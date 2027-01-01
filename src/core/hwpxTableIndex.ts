@@ -12,7 +12,7 @@ export interface ScannedElement {
 
 /**
  * Scan top-level matching XML tags, skipping nested same-name tags.
- * Mirrors scanTopLevel from claw-hwp/scripts/hwpx-edit.js.
+ * Mirrors the pre-order OWPML tag scanner used by the HWPX operation layer.
  */
 export function scanTopLevel(xml: string, tag: string): ScannedElement[] {
   const t = tag.replace(/:/g, "\\:");

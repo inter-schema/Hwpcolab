@@ -1,5 +1,10 @@
 ﻿/** @vitest-environment happy-dom */
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
+import * as runtimeInvokeModule from './runtimeInvoke';
+
+vi.mock('./runtimeInvoke', () => ({
+  runtimeInvoke: vi.fn(),
+}));
 import { readFileSync } from 'node:fs';
 import { dirname, resolve } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -173,4 +178,49 @@ describe('DOCX WordprocessingML extraction', () => {
     })).toThrow(/항목 수/);
   });
 
+});
+
+describe('Kordoc attachment parsing bridge', () => {
+  it('parses PPTX attachments through the Kordoc extract_markdown bridge', async () => {
+    vi.mocked(runtimeInvokeModule.runtimeInvoke).mockImplementation(async (cmd: string) => {
+      if (cmd === 'extract_markdown') return '# 슬라이드 1\n\n발표 제목\n\n## 슬라이드 2';
+      throw new Error(`unexpected cmd: ${cmd}`);
+    });
+
+    const parsed = await parseLocalAttachment('deck.pptx', new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
+
+    expect(parsed.kind).toBe('pptx');
+    expect(parsed.markdownSummary).toContain('발표 제목');
+    expect(runtimeInvokeModule.runtimeInvoke).toHaveBeenCalledWith('extract_markdown', {
+      filePath: 'deck.pptx',
+    });
+  });
+
+  it('parses HWP/HWPX attachments via Kordoc extract_markdown + inspect_document', async () => {
+    const inspectPayload = {
+      engine: 'kordoc',
+      tableCount: 1,
+      tables: [{ tableIndex: 0, rowCount: 2, colCount: 2, cells: [] }],
+    };
+    vi.mocked(runtimeInvokeModule.runtimeInvoke).mockImplementation(async (cmd: string) => {
+      if (cmd === 'extract_markdown') return '# Kordoc 문서\n\n| A | B |\n| --- | --- |';
+      if (cmd === 'inspect_document') return inspectPayload;
+      throw new Error(`unexpected cmd: ${cmd}`);
+    });
+
+    const parsed = await parseLocalAttachment('report.hwpx', new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
+
+    expect(parsed.kind).toBe('hwp');
+    expect(parsed.markdownSummary).toContain('Kordoc 문서');
+    expect(parsed.structuredData).toEqual(inspectPayload);
+  });
+
+  it('reports a wrapped PPTX failure when the Kordoc bridge is unavailable', async () => {
+    vi.mocked(runtimeInvokeModule.runtimeInvoke).mockRejectedValue(new Error('bridge offline'));
+
+    const parsed = await parseLocalAttachment('deck.pptx', new Uint8Array([0x50, 0x4b, 0x03, 0x04]));
+
+    expect(parsed.kind).toBe('pptx');
+    expect(parsed.markdownSummary).toMatch(/^\[PPTX 파싱 실패:/);
+  });
 });

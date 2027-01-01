@@ -16,7 +16,7 @@ export class OpTranslator {
   }
 
   /**
-   * UnifiedOp 배열을 받아 .hwp용 create.js 페이로드 또는 .hwpx용 hwpx-edit.js 페이로드로 변환합니다.
+   * UnifiedOp 배열을 받아 Kordoc 어댑터(kordoc_edit.cjs)의 .hwp/.hwpx 페이로드로 변환합니다.
    */
   static toEnginePayload(
     stagingFilePath: string,
@@ -29,7 +29,7 @@ export class OpTranslator {
       const hwpxOps = this.toHwpxOps(ops, isNewDocument);
       if (isNewDocument) {
         return {
-          isHwpx: false, // create.js 호출
+          isHwpx: false, // 새 문서 생성(신규 .hwp/.hwpx)
           stdinJson: JSON.stringify({
             path: stagingFilePath,
             operations: this.toHwpCreateOps(ops, tablesMeta, true),
@@ -37,7 +37,7 @@ export class OpTranslator {
         };
       }
       return {
-        isHwpx: true, // hwpx-edit.js 호출
+        isHwpx: true, // Kordoc HWPX 어댑터 경로
         stdinJson: JSON.stringify({
           path: stagingFilePath,
           output: stagingFilePath,
@@ -46,7 +46,7 @@ export class OpTranslator {
       };
     }
 
-    // .hwp 파일 (create.js 사용)
+    // .hwp 파일 (Kordoc HWP 어댑터)
     const hwpOps = this.toHwpCreateOps(ops, tablesMeta, isNewDocument);
     return {
       isHwpx: false,
@@ -88,7 +88,7 @@ export class OpTranslator {
   }
 
   /**
-   * .hwp 전용: create.js / cell-patch.js 오퍼레이션 변환
+   * .hwp 전용: Kordoc HWP 어댑터 오퍼레이션 변환
    */
   private static toHwpCreateOps(
     ops: UnifiedOp[],
@@ -484,7 +484,7 @@ export class OpTranslator {
   }
 
   /**
-   * .hwpx 전용: hwpx-edit.js 오퍼레이션 변환
+   * .hwpx 전용: Kordoc HWPX 오퍼레이션 변환
    */
   private static toHwpxOps(ops: UnifiedOp[], _isNewDocument: boolean): any[] {
     const out: any[] = [];

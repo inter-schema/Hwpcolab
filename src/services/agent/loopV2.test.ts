@@ -801,4 +801,41 @@ describe("loopV2.ts - Enhanced Agent Loop v2", () => {
       expect(res.verificationPassed).toBe(true);
     });
   });
+
+  describe("On-demand document skills in Agent Loop v2", () => {
+    it("executes load_skill tool call and feeds the full skill body back to the model", async () => {
+      const adapter = new MockAdapter([
+        {
+          content: "엑셀 스킬 지침을 불러오겠습니다.",
+          toolCalls: [
+            {
+              id: "call_skill_1",
+              name: "load_skill",
+              argumentsJson: JSON.stringify({ name: "xlsx" }),
+            },
+          ],
+        },
+        {
+          content: "첨부 스프레드시트를 요약했습니다.",
+          toolCalls: [],
+        },
+      ]);
+
+      const ctx = createMockContext(adapter, { userPrompt: "첨부 파일을 확인해줘" });
+      const res = await runAgentLoopV2(ctx);
+
+      expect(adapter.history.length).toBe(2);
+      expect(res.summary).toBe("첨부 스프레드시트를 요약했습니다.");
+      const secondTurnMessages = adapter.history[1].messages;
+      const toolMessage = secondTurnMessages.find((m) => m.role === "tool");
+      expect(toolMessage).toBeDefined();
+      if (toolMessage && toolMessage.role === "tool") {
+        expect(toolMessage.name).toBe("load_skill");
+        expect(toolMessage.content).toContain("SKILL.md");
+        expect(toolMessage.content).toContain("XLSX creation");
+      }
+      // load_skill body must not be compacted/truncated inside the same turn
+      expect(toolMessage && toolMessage.role === "tool" ? toolMessage.content.length : 0).toBeGreaterThan(2000);
+    });
+  });
 });

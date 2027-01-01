@@ -5,6 +5,7 @@ import {
   isReadOnlyTool,
   DEFAULT_V2_TOOLS,
 } from "./toolRuntime.ts";
+import { LOAD_SKILL_TOOL_NAME, SKILL_RESULT_MAX_LENGTH } from "./skills.ts";
 import { PrivacySessionMasker } from "../../core/privacyMasker.ts";
 import * as runtimeInvokeModule from "../../core/runtimeInvoke.ts";
 import * as layoutInspectorModule from "../../core/layoutInspector.ts";
@@ -29,8 +30,13 @@ describe("toolRuntime.ts", () => {
     it("identifies inspect_layout and read_document as read-only", () => {
       expect(isReadOnlyTool("inspect_layout")).toBe(true);
       expect(isReadOnlyTool("read_document")).toBe(true);
+      expect(isReadOnlyTool(LOAD_SKILL_TOOL_NAME)).toBe(true);
       expect(isReadOnlyTool("apply_trial_edits")).toBe(false);
       expect(isReadOnlyTool("propose_hwp_edits")).toBe(false);
+    });
+
+    it("registers load_skill in DEFAULT_V2_TOOLS", () => {
+      expect(DEFAULT_V2_TOOLS.some((t) => t.name === LOAD_SKILL_TOOL_NAME)).toBe(true);
     });
   });
 
@@ -308,6 +314,44 @@ describe("toolRuntime.ts", () => {
 
       // For call 2, written bytes should have started from baseBytes ([0x50, 0x4b, 0x03, 0x04])
       expect(writtenBytesList[1][2]).toBe(0x03);
+    });
+  });
+
+  describe("load_skill on-demand tool execution", () => {
+    it("returns the full SKILL.md body without the 4,000-char truncation used for other tools", async () => {
+      const masker = new PrivacySessionMasker();
+      const runtime = new ToolRuntime({
+        masker,
+        emitStep: vi.fn(),
+      });
+
+      const output = await runtime.executeToolCall({
+        id: "call_skill_docx",
+        name: LOAD_SKILL_TOOL_NAME,
+        argumentsJson: JSON.stringify({ name: "docx" }),
+      });
+
+      expect(output).not.toContain("...(생략");
+      expect(output.length).toBeGreaterThan(2000);
+      expect(output.length).toBeLessThanOrEqual(SKILL_RESULT_MAX_LENGTH);
+      const parsed = JSON.parse(output);
+      expect(parsed.ok).toBe(true);
+      expect(parsed.skill.name).toBe("docx");
+      expect(parsed.skill.body).toContain("DOCX creation");
+      expect(parsed.skill.body.length).toBeGreaterThan(4000);
+    });
+
+    it("returns a structured error with available skill names for unknown skills", async () => {
+      const masker = new PrivacySessionMasker();
+      const runtime = new ToolRuntime({ masker, emitStep: vi.fn() });
+      const output = await runtime.executeToolCall({
+        id: "call_skill_unknown",
+        name: LOAD_SKILL_TOOL_NAME,
+        argumentsJson: JSON.stringify({ name: "unknown" }),
+      });
+      const parsed = JSON.parse(output);
+      expect(parsed.ok).toBe(false);
+      expect(parsed.availableSkills).toEqual(["docx", "pptx", "xlsx"]);
     });
   });
 });

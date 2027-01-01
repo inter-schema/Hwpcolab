@@ -262,7 +262,7 @@ async function main() {
       await acceptAllSidebarBtn.first().click();
     }
 
-    // Wait for claw-hwp patch + HOP WASM reload
+    // Wait for Kordoc patch + HOP WASM reload
     await page.waitForTimeout(2500);
 
     // Save to original file
@@ -282,7 +282,7 @@ async function main() {
     await page.screenshot({ path: shot5, fullPage: false });
 
     // Also inspect the latest staging .hwp file in .hop-staging/ using extract_text.js
-    const inspectScript = resolve(rootDir, "resources/claw-hwp/scripts/extract_text.js");
+    const inspectScript = resolve(rootDir, "resources/kordoc/scripts/kordoc_extract.cjs");
     const sampleHwp = resolve(rootDir, "samples/(날짜)(교시)(과목명)교수.학습과정안(이름).hwp");
     const inspectOut = execFileSync("node", [inspectScript, "--inspect", "--with-cell-text", sampleHwp], {
       encoding: "utf8",
