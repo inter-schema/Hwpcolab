@@ -6,8 +6,8 @@ dist/
 release/
 
 # Vendored Kordoc runtime (kept in git under resources/kordoc/vendor)
-!resources/kordoc/vendor/kordoc/dist/
-!resources/kordoc/vendor/kordoc/dist/**
+!resources/kordoc/vendor/**/dist/
+!resources/kordoc/vendor/**/dist/**
 
 # Staging & Temporary Files
 .hop-staging/
